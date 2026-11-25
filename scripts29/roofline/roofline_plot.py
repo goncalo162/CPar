@@ -37,11 +37,15 @@ bw_hbm, origem, bw_nonuma = BW_HBM_TEO, "teórica", None
 if len(sys.argv) > 2:
     txt = open(sys.argv[2]).read()
     m = re.search(r"TRIAD_GBS_24B\s+([\d.]+)", txt)
+    # O STREAM conta 24 B/elemento, mas o A64FX também lê o array a antes de o escrever
+    # (write-allocate): o tráfego real é 32 B/elemento. Os contadores bus_* confirmam-no
+    # (razão 1,32 medida). Para o telhado estar nas mesmas unidades dos pontos, usa-se 32/24.
+    WA = 32 / 24
     if m:
-        bw_hbm, origem = float(m.group(1)), "Stream triad"
+        bw_hbm, origem = float(m.group(1)) * WA, "triad, tráfego real"
     m = re.search(r"SEMNUMA_GBS_24B\s+([\d.]+)", txt)
     if m:
-        bw_nonuma = float(m.group(1))
+        bw_nonuma = float(m.group(1)) * WA
 
 pts = []
 print(f"{'versão':28s} {'t (s)':>7s} {'GFLOP':>8s} {'GFLOP/s':>8s} {'% pico':>7s} {'I_HBM':>9s} {'I_L2':>7s}")
@@ -68,7 +72,9 @@ for val, nome in [(PEAK, "pico DP (SVE+FMA+ILP)"), (PEAK / 2, "w/out FMA"),
     ax.axhline(val, color="grey", lw=0.8, ls=":")
     ax.text(1.2e-2, val * 1.06, f"{nome}: {val:.0f} GFLOP/s", fontsize=8, color="grey")
 ax.axvline(PEAK / bw_hbm, color="grey", lw=0.5)
-ax.text(PEAK / bw_hbm * 1.1, 2, f"ridge ≈ {PEAK/bw_hbm:.1f} FLOP/B", fontsize=8, color="grey")
+ax.text(PEAK / bw_hbm * 1.1, 2, f"ridge HBM ≈ {PEAK/bw_hbm:.1f} FLOP/B", fontsize=8, color="grey")
+ax.axvline(PEAK / BW_L2_TEO, color="grey", lw=0.5, ls="--")
+ax.text(PEAK / BW_L2_TEO * 1.1, 1.3, f"ridge L2 ≈ {PEAK/BW_L2_TEO:.2f} FLOP/B", fontsize=8, color="grey")
 
 cores = plt.cm.viridis(np.linspace(0, 0.85, len(pts)))
 for (nome, perf, i_hbm, i_l2), c in zip(pts, cores):
@@ -77,7 +83,8 @@ for (nome, perf, i_hbm, i_l2), c in zip(pts, cores):
     ax.plot(i_l2, perf, "s", color=c, ms=6, mfc="none", label=f"{nome} (L2)")
 
 ax.set_xscale("log"); ax.set_yscale("log")
-ax.set_xlim(1e-2, 1e4); ax.set_ylim(1, PEAK * 2)
+ymin = min([1.0] + [p[1] for p in pts])
+ax.set_xlim(1e-2, 1e4); ax.set_ylim(10 ** np.floor(np.log10(ymin)), PEAK * 2)
 ax.set_xlabel("Intensidade operacional (FLOP/byte)")
 ax.set_ylabel("Desempenho (GFLOP/s)")
 ax.set_title("Roofline do MD — A64FX, 48 threads")

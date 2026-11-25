@@ -4,6 +4,7 @@
 # Uso (no Mac, na pasta do projeto, como o recolhe.sh):
 #   ./roofline.sh stream                 # 1x: mede a largura de banda (triad) e calibra os contadores de memória
 #   ./roofline.sh md "Arvore+Pipelining" # mede a versão do MD que está NO CLUSTER (src/ + Makefile)
+#   ./upload_base.sh && ./roofline.sh base  # mede a versão inicial (pasta base/), 1 thread, label "Base"
 #
 # Para cada versão: envia-a primeiro (scripts/upload_files.sh src/MD.cpp src/forces.c Makefile)
 # e corre "./roofline.sh md <nome>". Cada ponto é acrescentado a resultados/roofline.csv.
@@ -93,10 +94,21 @@ REMOTO
     echo "== guardado em $OUT"
     ;;
 
-  md)
+  md|base)
     CSV=resultados/roofline.csv
     [ -f "$CSV" ] || echo "label,threads,tempo_s,fixed,scale,l1d_refill,l2d_refill,bus_read,bus_write" > "$CSV"
-    LINE=$(ssh "$REMOTE" "cd $DIR && THREADS='$THREADS' NRUNS='$NRUNS' srun -A $ACCOUNT -p normal-arm -t 15 -N1 -n1 -c 48 --exclusive bash -s" <<'REMOTO'
+    WDIR="$DIR"
+    TLIM=15
+    if [ "$MODE" = base ]; then
+      # ~325 s por execução (x2 por run: perf + tempo) -> só 1 run e limite de 30 min
+      NRUNS=1
+      TLIM=30
+      # versão inicial (sequencial, sem OpenMP), enviada antes com ./upload_base.sh para roofline_base/
+      WDIR="$DIR/roofline_base"
+      THREADS=1
+      [ "$LABEL" = sem_nome ] && LABEL=Base
+    fi
+    LINE=$(ssh "$REMOTE" "cd $WDIR && THREADS='$THREADS' NRUNS='$NRUNS' srun -A $ACCOUNT -p normal-arm -t $TLIM -N1 -n1 -c 48 --exclusive bash -s" <<'REMOTO'
 ml GCC >/dev/null 2>&1
 make -s clean >/dev/null 2>&1; make -s md >&2 || exit 1
 export OMP_NUM_THREADS=$THREADS OMP_PROC_BIND=close OMP_PLACES=cores
@@ -123,7 +135,7 @@ REMOTO
     echo "== acrescentado a $CSV:"; echo "$LABEL,$THREADS,$LINE"
     ;;
 
-  *) echo "uso: ./roofline.sh stream | ./roofline.sh md <nome_da_versao>"; exit 1 ;;
+  *) echo "uso: ./roofline.sh stream | ./roofline.sh md <nome_da_versao> | ./roofline.sh base [nome]"; exit 1 ;;
 esac
 
 # Notas sobre os contadores (A64FX PMU Events, Fujitsu):
