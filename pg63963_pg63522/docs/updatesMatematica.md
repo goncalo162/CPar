@@ -216,3 +216,51 @@ threads 0- 11: trabalho médio 0.1205 s espera média 0.0052 s
 threads 12- 23: trabalho médio 0.1206 s espera média 0.0050 s
 threads 24- 35: trabalho médio 0.1203 s espera média 0.0053 s
 threads 36- 47: trabalho médio 0.1205 s espera média 0.0051 s
+
+### Com codigo vme
+
+média: 0.1686 s
+melhor: 0.1641 s
+pior: 0.1925 s
+mediana: 0.1657 s
+
+sem:
+
+    média:   0.1682 s
+    melhor: 0.1641 s
+    pior: 0.1914 s
+    mediana: 0.1651 s
+
+1. #pragma omp simd reduction(+ : fx, fy, fz) no ciclo j das forças
+   falar de array por lane na stack
+   Antes: 0.575 s
+   Depois: 0.468 s (−19%)
+
+reduction(+ : psum, v2sum) no 2.º ciclo do VelocityVerlet
+falar dos mutex
+
+reduction(+ : pot) no computeAccelerations
+Antes: 0.297 s
+Depois: 0.279 s (−6%)
+
+Antes: 0.279 s
+Depois: 0.272 s (−2.5%)
+Desequilíbrio das forças: 7.2% → 1.6%
+
+Juntar computeAccelerations + Potential (loop fusion)
+
+| Métrica      | Antes   | Depois  | Variação |
+| ------------ | ------- | ------- | -------- |
+| Tempo        | 0.468 s | 0.408 s | −12.8%   |
+| Instruções   | 36.22 G | 28.46 G | −21%     |
+| Ciclos       | 42.52 G | 36.68 G | −14%     |
+| Falhas na L1 | 650 M   | 487 M   | −25%     |
+
+aplicar newton
+Versão Tempo Ciclos
+Antes do Newton (SVE + unroll da fase 2) 0.2259 s 19.70 G
+Newton 0.1927 s (−15%) 16.43 G
+
+- cada thread zera o seu array (a redução só lê) 0.1796 s (−6.8%) 15.24 G
+- arrays numa struct (sem aliasing na L1/L2) 0.1728 s (−3.8%) 14.64 G
+- dynamic,6 + redução em blocos com acumuladores locais 0.1701 s (−1.6%) 14.35 G

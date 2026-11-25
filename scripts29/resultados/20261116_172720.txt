@@ -1,0 +1,9 @@
+################ INFO
+data:      Mon Nov 16 17:27:25 WET 2026
+nó:        cna0038.deucalion.macc.fccn.pt
+gcc:       gcc (GCC) 15.2.0
+threads:   48
+schedule:  (o que está no código)
+md5 src:   83ae7bb371e6b8d7bd36fc278cf5d117  src/MD.cpp 016bbf5fe0e563646d59d6a4622dcc9b  src/forces.c 669ac671f70f54b684289b4fdffd58b4  src/newton.c 
+CFLAGS:    CFLAGS  = -O3 -ffast-math -fopenmp -mcpu=a64fx -msve-vector-bits=512
+KERNEL:    KERNEL_FLAGS = -mlow-precision-div

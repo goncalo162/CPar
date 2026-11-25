@@ -1,0 +1,94 @@
+################ INFO
+data:      Mon Nov 16 10:03:37 WET 2026
+nó:        cna0792.deucalion.macc.fccn.pt
+gcc:       gcc (GCC) 15.2.0
+threads:   48
+schedule:  (o que está no código)
+md5 src:   54d515209e42d329b104c428380bdb4a  src/MD.cpp 016bbf5fe0e563646d59d6a4622dcc9b  src/forces.c 8ab08b8c55a19d4fa43391648be36256  src/newton.c 
+CFLAGS:    CFLAGS  = -O3 -ffast-math -fopenmp -mcpu=a64fx -msve-vector-bits=512 -mlow-precision-div
+KERNEL:    KERNEL_FLAGS = -mlow-precision-div
+kernel:    src/newton.c
+
+################ THREADS=48
+======== RUN 1: perf stat x 10 (tempo total + contadores)
+  run 1: 0.170989191 s
+  run 2: 0.192499595 s
+  run 3: 0.165723228 s
+  run 4: 0.165559287 s
+  run 5: 0.165708429 s
+  run 6: 0.164094119 s
+  run 7: 0.164187010 s
+  run 8: 0.166023373 s
+  run 9: 0.165651348 s
+  run 10: 0.165193082 s
+  média:   0.1686 s
+  melhor:  0.1641 s
+  pior:    0.1925 s
+  mediana: 0.1657 s
+--- contadores da run mediana (run 9):
+
+ Performance counter stats for './md':
+
+           6959.48 msec task-clock                #   42.013 CPUs utilized          
+       13913858774      cycles                    #    1.999 GHz                      (98.14%)
+       18576099709      instructions              #    1.34  insn per cycle           (97.74%)
+        4132935220      L1-dcache-loads           #  593.857 M/sec                    (97.71%)
+         284385464      L1-dcache-load-misses     #    6.88% of all L1-dcache accesses  (97.70%)
+        1280290658      br_pred                   #  183.963 M/sec                    (97.70%)
+           7871826      br_mis_pred               #    1.131 M/sec                    (97.71%)
+          38018301      fp_dp_fixed_ops_spec      #    5.463 M/sec                    (97.27%)
+       26708110719      fp_dp_scale_ops_spec      # 3837.657 M/sec                    (97.31%)
+
+       0.165651348 seconds time elapsed
+
+       6.949863000 seconds user
+       0.009652000 seconds sys
+
+
+======== RUN 2: perf record + report (% por função)
+    83.30%  md_prof             [.] computeAccelerations._omp_fn.0
+     7.04%  libgomp.so.1.0.0    [.] gomp_barrier_wait_end
+     3.44%  libgomp.so.1.0.0    [.] gomp_team_barrier_wait_end
+     1.84%  libc-2.28.so        [.] __GI___memset_generic
+     1.64%  libgomp.so.1.0.0    [.] __aarch64_ldadd4_acq_rel
+     0.51%  libgomp.so.1.0.0    [.] gomp_iter_dynamic_next
+     0.44%  libgomp.so.1.0.0    [.] gomp_team_barrier_wait_final
+     0.41%  libgomp.so.1.0.0    [.] __aarch64_ldadd8_sync
+     0.32%  md_prof             [.] VelocityVerlet._omp_fn.1
+     0.30%  libgomp.so.1.0.0    [.] gomp_barrier_wait
+     0.13%  libgomp.so.1.0.0    [.] gomp_thread_start
+     0.10%  libgomp.so.1.0.0    [.] gomp_team_barrier_wait
+     0.09%  md_prof             [.] VelocityVerlet._omp_fn.0
+     0.06%  libgomp.so.1.0.0    [.] gomp_work_share_end
+     0.05%  md_prof             [.] memset@plt
+     0.04%  libgomp.so.1.0.0    [.] gomp_team_start
+     0.03%  md_prof             [.] GOMP_loop_nonmonotonic_dynamic_next@plt
+     0.03%  md_prof             [.] GOMP_barrier@plt
+     0.03%  libgomp.so.1.0.0    [.] gomp_work_share_start
+     0.03%  libgomp.so.1.0.0    [.] omp_get_num_threads
+     0.02%  libc-2.28.so        [.] __printf_fp
+     0.01%  md_prof             [.] omp_get_num_threads@plt
+     0.01%  libgomp.so.1.0.0    [.] __aarch64_cas8_sync
+     0.01%  [unknown]           [k] 0xffff000010096d54
+     0.01%  libgomp.so.1.0.0    [.] omp_get_thread_num
+     0.01%  libgomp.so.1.0.0    [.] gomp_new_team
+     0.01%  libc-2.28.so        [.] hack_digit
+     0.01%  libc-2.28.so        [.] __mpn_divrem
+     0.01%  md_prof             [.] VelocityVerlet
+     0.01%  libgomp.so.1.0.0    [.] gomp_init_task
+     0.01%  libgomp.so.1.0.0    [.] gomp_team_end
+     0.01%  md_prof             [.] gaussdist
+     0.00%  ld-2.28.so          [.] check_match
+     0.00%  libc-2.28.so        [.] __ctype_init
+     0.00%  libc-2.28.so        [.] getenv
+     0.00%  ld-2.28.so          [.] __GI___tunables_init
+     0.00%  libpthread-2.28.so  [.] start_thread
+     0.00%  libpthread-2.28.so  [.] __ctype_init@plt
+     0.00%  ld-2.28.so          [.] _dl_start
+     0.00%  libgomp.so.1.0.0    [.] gomp_init_affinity
+     0.00%  libc-2.28.so        [.] __clone
+     0.00%  ld-2.28.so          [.] _start
+     0.00%  libpthread-2.28.so  [.] pthread_setaffinity_np@@GLIBC_2.17
+     0.00%  [unknown]           [k] 0xffff000010081504
+
+################ FIM
