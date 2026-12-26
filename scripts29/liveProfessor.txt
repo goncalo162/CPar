@@ -1,0 +1,954 @@
+ Percent |	Source code & Disassembly of md_annot for cycles (22878 samples, percent: local period)
+-------------------------------------------------------------------------------------------------------
+         :
+         :
+         :
+         :            Disassembly of section .text:
+         :
+         :            00000000004022a0 <computeAccelerations._omp_fn.0>:
+         :            computeAccelerations._omp_fn.0():
+         :            void computeAccelerations(void)
+         :            {
+         :            double pot = 0.0;
+         :            int nthreads = 1;
+         :
+         :            #pragma omp parallel
+    0.00 :   4022a0: mov     x12, #0x44f0                    // #17648
+    0.00 :   4022a4: sub     sp, sp, x12
+    0.00 :   4022a8: stp     x29, x30, [sp]
+    0.00 :   4022ac: mov     x29, sp
+    0.00 :   4022b0: stp     x19, x20, [sp, #16]
+    0.00 :   4022b4: stp     x21, x22, [sp, #32]
+    0.00 :   4022b8: mov     x21, x0
+    0.00 :   4022bc: stp     x23, x24, [sp, #48]
+    0.00 :   4022c0: stp     x27, x28, [sp, #80]
+    0.00 :   4022c4: stp     d8, d9, [sp, #96]
+         :            {
+         :            double pot_t = 0.0; /* soma local desta thread */
+         :            const int t = omp_get_thread_num();
+    0.00 :   4022c8: bl      400c10 <omp_get_thread_num@plt>
+         :            double *const gx = fp[t].x, *const gy = fp[t].y, *const gz = fp[t].z;
+    0.00 :   4022cc: adrp    x1, 484000 <rx+0x9400>
+    0.00 :   4022d0: add     x27, x1, #0xa00
+         :            const int t = omp_get_thread_num();
+    0.00 :   4022d4: mov     w19, w0
+         :            double *const gx = fp[t].x, *const gy = fp[t].y, *const gz = fp[t].z;
+    0.00 :   4022d8: mov     w0, #0xd700                     // #55040
+    0.00 :   4022dc: movk    w0, #0x1, lsl #16
+    0.00 :   4022e0: smull   x0, w19, w0
+         :            #pragma omp parallel
+    0.00 :   4022e4: add     x20, sp, #0x4ff
+         :            double *const gx = fp[t].x, *const gy = fp[t].y, *const gz = fp[t].z;
+    0.00 :   4022e8: mov     x1, #0x9d00                     // #40192
+    0.00 :   4022ec: add     x2, x0, x1
+    0.00 :   4022f0: add     x2, x27, x2
+    0.00 :   4022f4: add     x28, x27, x0
+         :            #pragma omp parallel
+    0.00 :   4022f8: and     x20, x20, #0xffffffffffffff00
+         :            double *const gx = fp[t].x, *const gy = fp[t].y, *const gz = fp[t].z;
+    0.00 :   4022fc: add     x1, x0, #0x13, lsl #12
+    0.00 :   402300: add     x1, x1, #0xa00
+    0.00 :   402304: add     x1, x27, x1
+    0.00 :   402308: stp     x2, x1, [sp, #176]
+         :            for (int j = 0; j < N; j++)
+    0.00 :   40230c: adrp    x0, 420000 <GOMP_loop_nonmonotonic_dynamic_next@GOMP_4.5>
+    0.00 :   402310: ldr     w23, [x0, #768]
+    0.00 :   402314: cmp     w23, #0x0
+    0.00 :   402318: b.le    40234c <computeAccelerations._omp_fn.0+0xac>
+         :            {
+         :            gx[j] = 0.0;
+    0.00 :   40231c: mov     w1, #0x0                        // #0
+    0.00 :   402320: ubfiz   x2, x23, #3, #32
+    0.00 :   402324: mov     x0, x28
+    0.00 :   402328: bl      400c60 <memset@plt>
+         :            gy[j] = 0.0;
+    0.00 :   40232c: ldr     x0, [sp, #176]
+    0.00 :   402330: ubfiz   x2, x23, #3, #32
+    0.00 :   402334: mov     w1, #0x0                        // #0
+    0.00 :   402338: bl      400c60 <memset@plt>
+         :            gz[j] = 0.0;
+    0.00 :   40233c: ldr     x0, [sp, #184]
+    0.01 :   402340: ubfiz   x2, x23, #3, #32
+    0.00 :   402344: mov     w1, #0x0                        // #0
+    0.00 :   402348: bl      400c60 <memset@plt>
+         :
+         :            /* Compilar -DNEWTON_STATIC1 para ensaiar escalonamento ciclico;
+         :            baseline dynamic,6 mantido para comparacao. */
+         :
+         :            #pragma omp for schedule(dynamic, 6)
+         :            for (int i = 0; i < N; i += 2)
+    0.00 :   40234c: sxtw    x1, w23
+    0.00 :   402350: add     x5, sp, #0xf8
+    0.00 :   402354: add     x4, sp, #0xf0
+    0.00 :   402358: mov     x3, #0x6                        // #6
+    0.00 :   40235c: mov     x2, #0x2                        // #2
+    0.00 :   402360: mov     x0, #0x0                        // #0
+    0.00 :   402364: bl      400cc0 <GOMP_loop_nonmonotonic_dynamic_start@plt>
+         :            double pot_t = 0.0; /* soma local desta thread */
+    0.00 :   402368: movi    d8, #0x0
+    0.00 :   40236c: tbz     w0, #0, 402940 <computeAccelerations._omp_fn.0+0x6a0>
+    0.00 :   402370: mov     w1, #0x3ae0                     // #15072
+         :            {
+         :            const int tem_b = (i + 1 < N); /* N ímpar: a última iteração só tem i */
+         :            const int ib = tem_b ? i + 1 : i;
+         :
+         :            const double xa = rx[i], ya = ry[i], za = rz[i];
+    0.00 :   402374: adrp    x0, 47a000 <ry+0x9100>
+    0.00 :   402378: mov     x22, #0x3a00                    // #14848
+    0.00 :   40237c: add     x0, x0, #0xc00
+    0.00 :   402380: movk    x22, #0x1, lsl #16
+    0.00 :   402384: fmov    d31, d8
+    0.00 :   402388: smull   x23, w19, w1
+    0.00 :   40238c: mov     x3, x21
+    0.00 :   402390: stp     x25, x26, [sp, #64]
+    0.00 :   402394: stp     d10, d11, [sp, #112]
+    0.00 :   402398: stp     d12, d13, [sp, #128]
+    0.00 :   40239c: stp     d14, d15, [sp, #144]
+    0.00 :   4023a0: str     x0, [sp, #192]
+    0.00 :   4023a4: adrp    x1, 467000 <vx+0x9b00>
+    0.00 :   4023a8: ldr     x2, [sp, #240]
+    0.00 :   4023ac: adrp    x26, 470000 <rz+0x8e00>
+    0.00 :   4023b0: add     x30, x1, #0x200
+         :            {
+         :            const double xj = rx[j0 + k], yj = ry[j0 + k], zj = rz[j0 + k];
+         :
+         :            const double i2a = inva[k];
+         :            const double i4a = i2a * i2a, i6a = i4a * i2a, i8a = i4a * i4a;
+         :            const double fa = i8a * ((i2a + i2a) * i4a - 1.0);
+    0.00 :   4023b4: mov     x9, x3
+    0.00 :   4023b8: sxtw    x13, w2
+         :            const double xa = rx[i], ya = ry[i], za = rz[i];
+    0.00 :   4023bc: add     x26, x26, #0xf00
+         :            const int tem_b = (i + 1 < N); /* N ímpar: a última iteração só tem i */
+    0.00 :   4023c0: adrp    x1, 420000 <GOMP_loop_nonmonotonic_dynamic_next@GOMP_4.5>
+    0.00 :   4023c4: add     x16, x20, #0x1, lsl #12
+    0.00 :   4023c8: ldr     w4, [x1, #768]
+    0.00 :   4023cc: add     x15, x20, #0x2, lsl #12
+    0.00 :   4023d0: add     x14, x20, #0x3, lsl #12
+         :            const int n = (N - j0 < BLK) ? N - j0 : BLK;
+    0.00 :   4023d4: mov     w25, #0x200                     // #512
+         :            const double dxb = xb - xj, dyb = yb - yj, dzb = zb - zj;
+    0.00 :   4023d8: ptrue   p7.b, vl64
+         :            inva[k] = xa * (2.0 - ra * xa);
+    0.00 :   4023dc: fmov    z27.d, #2.000000000000000000e+00
+    0.00 :   4023e0: mov     w21, #0x8                       // #8
+    0.00 :   4023e4: mov     x24, #0x9d00                    // #40192
+         :            const double fa = i8a * ((i2a + i2a) * i4a - 1.0);
+    0.00 :   4023e8: fmov    z12.d, #-1.000000000000000000e+00
+    0.00 :   4023ec: mov     x7, x23
+    0.00 :   4023f0: mov     x3, x28
+    0.00 :   4023f4: mov     w8, w19
+    0.00 :   4023f8: ldr     w0, [sp, #248]
+    0.00 :   4023fc: ldp     x6, x5, [sp, #176]
+    0.00 :   402400: add     w2, w2, #0x1
+         :            const int ib = tem_b ? i + 1 : i;
+    0.00 :   402404: cmp     w2, w4
+    0.00 :   402408: and     w19, w2, #0xfffffff8
+    0.00 :   40240c: csel    w18, w2, w13, lt        // lt = tstop
+         :            for (int j0 = (i + 1) & ~7; j0 < N; j0 += BLK) /* j > i, j0 alinhado a 8 */
+    0.00 :   402410: cmp     w4, w19
+    0.00 :   402414: b.le    402d00 <computeAccelerations._omp_fn.0+0xa60>
+         :            const double xa = rx[i], ya = ry[i], za = rz[i];
+    0.00 :   402418: ldr     x12, [sp, #192]
+    0.00 :   40241c: lsl     x1, x13, #3
+    0.00 :   402420: add     x11, x12, x1
+    0.00 :   402424: add     x10, x1, x26
+    0.00 :   402428: add     x1, x1, x30
+         :            double fxb = 0.0, fyb = 0.0, fzb = 0.0, ub = 0.0;
+    0.00 :   40242c: movi    d16, #0x0
+    0.00 :   402430: ptrue   p6.b, vl64
+    0.00 :   402434: add     x23, x7, w19, sxtw
+    0.00 :   402438: ld1rd   {z9.d}, p6/z, [x11]
+    0.02 :   40243c: ld1rd   {z11.d}, p6/z, [x1]
+    0.03 :   402440: ld1rd   {z10.d}, p6/z, [x10]
+         :            const double xb = rx[ib], yb = ry[ib], zb = rz[ib];
+    0.02 :   402444: sxtw    x1, w18
+    0.00 :   402448: ldr     d13, [x12, x1, lsl #3]
+    0.00 :   40244c: ldr     d14, [x26, x1, lsl #3]
+    0.00 :   402450: ldr     d15, [x30, x1, lsl #3]
+    0.00 :   402454: sbfiz   x11, x19, #3, #32
+    0.00 :   402458: add     x23, x27, x23, lsl #3
+    0.00 :   40245c: add     x17, x12, x11
+    0.00 :   402460: sub     w28, w4, w19
+    0.00 :   402464: add     x12, x11, x26
+         :            double fxb = 0.0, fyb = 0.0, fzb = 0.0, ub = 0.0;
+    0.00 :   402468: fmov    d3, d16
+    0.00 :   40246c: fmov    d4, d16
+    0.00 :   402470: fmov    d5, d16
+         :            double fxa = 0.0, fya = 0.0, fza = 0.0, ua = 0.0;
+    0.01 :   402474: fmov    d2, d16
+    0.00 :   402478: fmov    d6, d16
+    0.00 :   40247c: fmov    d7, d16
+    0.00 :   402480: fmov    d8, d16
+    0.00 :   402484: mov     z13.d, d13
+    0.01 :   402488: mov     z14.d, d14
+    0.01 :   40248c: mov     z15.d, d15
+    0.00 :   402490: add     x11, x11, x30
+    0.00 :   402494: stp     x3, x6, [sp, #200]
+    0.00 :   402498: stp     x5, x7, [sp, #216]
+    0.00 :   40249c: stp     w0, w2, [sp, #232]
+         :            const int n = (N - j0 < BLK) ? N - j0 : BLK;
+    0.04 :   4024a0: cmp     w28, #0x200
+    0.00 :   4024a4: mov     x7, x20
+    0.01 :   4024a8: csel    w0, w28, w25, le
+    0.00 :   4024ac: mov     x2, x20
+    0.01 :   4024b0: mov     x1, #0x0                        // #0
+    0.00 :   4024b4: whilelo p6.d, wzr, w0
+    0.00 :   4024b8: mov     p5.b, p6.b
+    0.00 :   4024bc: nop
+         :            const double xj = rx[j0 + k], yj = ry[j0 + k], zj = rz[j0 + k];
+    1.40 :   4024c0: ld1d    {z30.d}, p5/z, [x12, x1, lsl #3]
+         :            const double dxa = xa - xj, dya = ya - yj, dza = za - zj;
+    1.13 :   4024c4: fsub    z28.d, z10.d, z30.d
+         :            const double dxb = xb - xj, dyb = yb - yj, dzb = zb - zj;
+    0.30 :   4024c8: fsub    z30.d, z14.d, z30.d
+         :            const double xj = rx[j0 + k], yj = ry[j0 + k], zj = rz[j0 + k];
+    0.38 :   4024cc: ld1d    {z29.d}, p5/z, [x17, x1, lsl #3]
+         :            r2a[k] = dxa * dxa + dya * dya + dza * dza;
+    2.82 :   4024d0: fmul    z25.d, z28.d, z28.d
+         :            const double dxa = xa - xj, dya = ya - yj, dza = za - zj;
+    0.28 :   4024d4: fsub    z26.d, z9.d, z29.d
+         :            r2b[k] = dxb * dxb + dyb * dyb + dzb * dzb;
+    0.02 :   4024d8: add     x3, x16, x1, lsl #3
+    0.18 :   4024dc: fmul    z28.d, z30.d, z30.d
+         :            const double dxb = xb - xj, dyb = yb - yj, dzb = zb - zj;
+    1.96 :   4024e0: fsub    z30.d, z13.d, z29.d
+         :            r2a[k] = dxa * dxa + dya * dya + dza * dza;
+    0.72 :   4024e4: fmla    z25.d, p7/m, z26.d, z26.d
+         :            const double xj = rx[j0 + k], yj = ry[j0 + k], zj = rz[j0 + k];
+    0.16 :   4024e8: ld1d    {z29.d}, p5/z, [x11, x1, lsl #3]
+         :            r2b[k] = dxb * dxb + dyb * dyb + dzb * dzb;
+    0.75 :   4024ec: fmla    z28.d, p7/m, z30.d, z30.d
+         :            const double dxa = xa - xj, dya = ya - yj, dza = za - zj;
+    2.18 :   4024f0: fsub    z26.d, z11.d, z29.d
+         :            r2a[k] = dxa * dxa + dya * dya + dza * dza;
+    4.36 :   4024f4: fmad    z26.d, p7/m, z26.d, z25.d
+         :            const double dxb = xb - xj, dyb = yb - yj, dzb = zb - zj;
+    0.01 :   4024f8: fsub    z30.d, z15.d, z29.d
+         :            r2b[k] = dxb * dxb + dyb * dyb + dzb * dzb;
+    2.34 :   4024fc: fmad    z30.d, p7/m, z30.d, z28.d
+         :            r2a[k] = dxa * dxa + dya * dya + dza * dza;
+    1.81 :   402500: st1d    {z26.d}, p5, [x2]
+         :            r2b[k] = dxb * dxb + dyb * dyb + dzb * dzb;
+    0.01 :   402504: st1d    {z30.d}, p5, [x3]
+         :            for (int k = 0; k < n; k++)
+    0.02 :   402508: add     x1, x1, #0x8
+    0.00 :   40250c: add     x2, x2, #0x40
+    1.47 :   402510: whilelo p5.d, w1, w0
+    0.00 :   402514: b.ne    4024c0 <computeAccelerations._omp_fn.0+0x220>  // b.any
+         :            for (; k + 16 <= n; k += 16)
+    0.05 :   402518: cmp     w28, #0xf
+    0.08 :   40251c: b.le    402cf8 <computeAccelerations._omp_fn.0+0xa58>
+    0.02 :   402520: mov     x6, x16
+    0.00 :   402524: mov     x5, x15
+    0.00 :   402528: mov     x3, x14
+    0.00 :   40252c: mov     x2, x20
+         :            int k = 0;
+    0.04 :   402530: mov     w10, #0x0                       // #0
+    0.00 :   402534: nop
+    0.00 :   402538: nop
+    0.00 :   40253c: nop
+         :            const double ra0 = r2a[k + l], rb0 = r2b[k + l];
+    0.79 :   402540: ld1d    {z26.d}, p7/z, [x2]
+         :            double xa0 = 1.0 / ra0, xb0 = 1.0 / rb0;
+    0.13 :   402544: frecpe  z24.d, z26.d
+    0.20 :   402548: frecps  z23.d, z24.d, z26.d
+    0.15 :   40254c: fmul    z24.d, z24.d, z23.d
+         :            const double ra0 = r2a[k + l], rb0 = r2b[k + l];
+    0.82 :   402550: ld1d    {z29.d}, p7/z, [x6]
+         :            const double ra1 = r2a[k + 8 + l], rb1 = r2b[k + 8 + l];
+    0.00 :   402554: ld1d    {z28.d}, p7/z, [x2, #1, mul vl]
+    0.00 :   402558: ld1d    {z30.d}, p7/z, [x6, #1, mul vl]
+         :            double xa0 = 1.0 / ra0, xb0 = 1.0 / rb0;
+    0.08 :   40255c: frecps  z23.d, z24.d, z26.d
+    0.78 :   402560: frecpe  z25.d, z29.d
+    0.32 :   402564: fmul    z24.d, z24.d, z23.d
+         :            xa0 = xa0 * (2.0 - ra0 * xa0);
+    2.67 :   402568: fmsb    z26.d, p7/m, z24.d, z27.d
+    4.66 :   40256c: fmul    z26.d, z26.d, z24.d
+         :            inva[k + l] = xa0;
+    4.04 :   402570: st1d    {z26.d}, p7, [x5]
+         :            for (; k + 16 <= n; k += 16)
+    0.00 :   402574: add     w1, w10, #0x1f
+         :            double xa0 = 1.0 / ra0, xb0 = 1.0 / rb0;
+    0.00 :   402578: frecps  z23.d, z25.d, z29.d
+         :            double xa1 = 1.0 / ra1, xb1 = 1.0 / rb1;
+    0.00 :   40257c: frecpe  z26.d, z28.d
+         :            double xa0 = 1.0 / ra0, xb0 = 1.0 / rb0;
+    0.67 :   402580: fmul    z25.d, z25.d, z23.d
+         :            double xa1 = 1.0 / ra1, xb1 = 1.0 / rb1;
+    0.00 :   402584: frecps  z24.d, z26.d, z28.d
+    0.00 :   402588: fmul    z26.d, z26.d, z24.d
+         :            for (; k + 16 <= n; k += 16)
+    0.00 :   40258c: add     x2, x2, #0x80
+    0.75 :   402590: add     x6, x6, #0x80
+         :            double xa0 = 1.0 / ra0, xb0 = 1.0 / rb0;
+    0.00 :   402594: frecps  z23.d, z25.d, z29.d
+    0.00 :   402598: fmul    z25.d, z25.d, z23.d
+         :            xb0 = xb0 * (2.0 - rb0 * xb0);
+    0.01 :   40259c: fmsb    z29.d, p7/m, z25.d, z27.d
+    1.14 :   4025a0: fmul    z29.d, z29.d, z25.d
+         :            invb[k + l] = xb0;
+    0.00 :   4025a4: st1d    {z29.d}, p7, [x3]
+         :            double xa1 = 1.0 / ra1, xb1 = 1.0 / rb1;
+    0.00 :   4025a8: frecps  z24.d, z26.d, z28.d
+    0.00 :   4025ac: fmul    z26.d, z26.d, z24.d
+    0.84 :   4025b0: frecpe  z29.d, z30.d
+         :            xa1 = xa1 * (2.0 - ra1 * xa1);
+    0.00 :   4025b4: fmsb    z28.d, p7/m, z26.d, z27.d
+         :            double xa1 = 1.0 / ra1, xb1 = 1.0 / rb1;
+    0.00 :   4025b8: frecps  z25.d, z29.d, z30.d
+         :            xa1 = xa1 * (2.0 - ra1 * xa1);
+    0.30 :   4025bc: fmul    z28.d, z28.d, z26.d
+         :            inva[k + 8 + l] = xa1;
+    0.75 :   4025c0: st1d    {z28.d}, p7, [x5, #1, mul vl]
+         :            double xa1 = 1.0 / ra1, xb1 = 1.0 / rb1;
+    0.00 :   4025c4: fmul    z29.d, z29.d, z25.d
+         :            for (; k + 16 <= n; k += 16)
+    0.00 :   4025c8: add     x5, x5, #0x80
+         :            double xa1 = 1.0 / ra1, xb1 = 1.0 / rb1;
+    0.00 :   4025cc: frecps  z25.d, z29.d, z30.d
+    0.69 :   4025d0: fmul    z29.d, z29.d, z25.d
+         :            xb1 = xb1 * (2.0 - rb1 * xb1);
+    0.01 :   4025d4: fmsb    z30.d, p7/m, z29.d, z27.d
+    1.31 :   4025d8: fmul    z30.d, z30.d, z29.d
+         :            invb[k + 8 + l] = xb1;
+    0.00 :   4025dc: st1d    {z30.d}, p7, [x3, #1, mul vl]
+         :            for (; k + 16 <= n; k += 16)
+    0.91 :   4025e0: add     w10, w10, #0x10
+    0.00 :   4025e4: add     x3, x3, #0x80
+    0.00 :   4025e8: cmp     w0, w1
+    0.00 :   4025ec: b.gt    402540 <computeAccelerations._omp_fn.0+0x2a0>
+    0.09 :   4025f0: sub     w1, w0, #0x10
+    0.18 :   4025f4: and     w1, w1, #0xfffffff0
+    0.02 :   4025f8: add     w1, w1, #0x10
+         :            for (; k < n; k++)
+    0.02 :   4025fc: cmp     w0, w1
+    0.04 :   402600: b.le    4026c8 <computeAccelerations._omp_fn.0+0x428>
+    0.00 :   402604: subs    w3, w0, w1
+    0.02 :   402608: ubfiz   x1, x1, #3, #32
+    0.00 :   40260c: csinc   w3, w3, wzr, gt
+    0.00 :   402610: add     x6, x20, x1
+    0.00 :   402614: add     x5, x1, #0x1, lsl #12
+    0.00 :   402618: add     x5, x20, x5
+    0.00 :   40261c: add     x2, x1, #0x2, lsl #12
+    0.00 :   402620: whilelo p5.d, wzr, w3
+         :            const double ra = r2a[k], rb = r2b[k];
+    0.00 :   402624: ld1d    {z29.d}, p5/z, [x6]
+    0.00 :   402628: ld1d    {z30.d}, p5/z, [x5]
+         :            const double xa = 1.0 / ra, xb = 1.0 / rb;
+    0.03 :   40262c: frecpe  z26.d, z29.d
+    0.01 :   402630: frecpe  z28.d, z30.d
+    0.02 :   402634: frecps  z24.d, z26.d, z29.d
+    0.02 :   402638: frecps  z25.d, z28.d, z30.d
+    0.01 :   40263c: fmul    z26.d, z26.d, z24.d
+    0.02 :   402640: fmul    z28.d, z28.d, z25.d
+    0.01 :   402644: frecps  z24.d, z26.d, z29.d
+    0.00 :   402648: frecps  z25.d, z28.d, z30.d
+    0.02 :   40264c: fmul    z26.d, z26.d, z24.d
+    0.01 :   402650: fmul    z28.d, z28.d, z25.d
+    0.00 :   402654: add     x2, x20, x2
+    0.00 :   402658: add     x1, x1, #0x3, lsl #12
+         :            inva[k] = xa * (2.0 - ra * xa);
+    0.01 :   40265c: fmsb    z29.d, p7/m, z26.d, z27.d
+    0.01 :   402660: add     x1, x20, x1
+    0.00 :   402664: fmul    z29.d, z29.d, z26.d
+         :            invb[k] = xb * (2.0 - rb * xb);
+    0.00 :   402668: fmsb    z30.d, p7/m, z28.d, z27.d
+    0.01 :   40266c: fmul    z30.d, z30.d, z28.d
+         :            inva[k] = xa * (2.0 - ra * xa);
+    0.01 :   402670: st1d    {z29.d}, p5, [x2]
+         :            invb[k] = xb * (2.0 - rb * xb);
+    0.00 :   402674: st1d    {z30.d}, p5, [x1]
+         :            for (; k < n; k++)
+    0.00 :   402678: whilelo p5.d, w21, w3
+    0.00 :   40267c: b.eq    4026c8 <computeAccelerations._omp_fn.0+0x428>  // b.none
+         :            const double ra = r2a[k], rb = r2b[k];
+    0.00 :   402680: ld1d    {z29.d}, p5/z, [x6, #1, mul vl]
+    0.00 :   402684: ld1d    {z30.d}, p5/z, [x5, #1, mul vl]
+         :            const double xa = 1.0 / ra, xb = 1.0 / rb;
+    0.00 :   402688: frecpe  z26.d, z29.d
+    0.00 :   40268c: frecpe  z28.d, z30.d
+    0.00 :   402690: frecps  z24.d, z26.d, z29.d
+    0.00 :   402694: frecps  z25.d, z28.d, z30.d
+    0.00 :   402698: fmul    z26.d, z26.d, z24.d
+    0.00 :   40269c: fmul    z28.d, z28.d, z25.d
+    0.00 :   4026a0: frecps  z24.d, z26.d, z29.d
+    0.00 :   4026a4: frecps  z25.d, z28.d, z30.d
+    0.00 :   4026a8: fmul    z26.d, z26.d, z24.d
+    0.00 :   4026ac: fmul    z28.d, z28.d, z25.d
+         :            inva[k] = xa * (2.0 - ra * xa);
+    0.00 :   4026b0: fmsb    z29.d, p7/m, z26.d, z27.d
+         :            invb[k] = xb * (2.0 - rb * xb);
+    0.00 :   4026b4: fmsb    z30.d, p7/m, z28.d, z27.d
+         :            inva[k] = xa * (2.0 - ra * xa);
+    0.00 :   4026b8: fmul    z29.d, z29.d, z26.d
+         :            invb[k] = xb * (2.0 - rb * xb);
+    0.00 :   4026bc: fmul    z30.d, z30.d, z28.d
+         :            inva[k] = xa * (2.0 - ra * xa);
+    0.00 :   4026c0: st1d    {z29.d}, p5, [x2, #1, mul vl]
+         :            invb[k] = xb * (2.0 - rb * xb);
+    0.00 :   4026c4: st1d    {z30.d}, p5, [x1, #1, mul vl]
+         :            for (int k = 0; j0 + k <= ib && k < n; k++)
+    0.03 :   4026c8: mov     w1, w19
+    0.00 :   4026cc: mov     w2, #0x0                        // #0
+    0.00 :   4026d0: cmp     w18, w19
+    0.00 :   4026d4: b.lt    402708 <computeAccelerations._omp_fn.0+0x468>  // b.tstop
+    0.00 :   4026d8: nop
+    0.00 :   4026dc: nop
+         :            invb[k] = 0.0;
+    0.08 :   4026e0: str     xzr, [x7, #12288]
+         :            for (int k = 0; j0 + k <= ib && k < n; k++)
+    0.00 :   4026e4: add     w2, w2, #0x1
+         :            if (j0 + k <= i)
+    0.00 :   4026e8: cmp     w1, w13
+    0.00 :   4026ec: b.gt    4026f4 <computeAccelerations._omp_fn.0+0x454>
+         :            inva[k] = 0.0;
+    0.03 :   4026f0: str     xzr, [x7, #8192]
+         :            for (int k = 0; j0 + k <= ib && k < n; k++)
+    0.01 :   4026f4: add     w1, w1, #0x1
+    0.00 :   4026f8: add     x7, x7, #0x8
+    0.03 :   4026fc: cmp     w18, w1
+    0.04 :   402700: ccmp    w0, w2, #0x4, ge        // ge = tcont
+    0.04 :   402704: b.gt    4026e0 <computeAccelerations._omp_fn.0+0x440>
+         :            int k = 0;
+    0.08 :   402708: movi    d24, #0x0
+    0.00 :   40270c: add     x5, x23, x24
+    0.10 :   402710: mov     z23.d, z24.d
+    0.00 :   402714: mov     z22.d, z24.d
+    0.01 :   402718: mov     z21.d, z24.d
+    0.00 :   40271c: mov     z20.d, z24.d
+    0.01 :   402720: mov     z19.d, z24.d
+    0.00 :   402724: mov     z18.d, z24.d
+    0.02 :   402728: mov     z17.d, z24.d
+    0.00 :   40272c: add     x3, x23, x22
+    0.02 :   402730: mov     x2, x23
+    0.00 :   402734: mov     x1, #0x0                        // #0
+    0.00 :   402738: str     d31, [sp, #168]
+    0.00 :   40273c: nop
+         :            const double i2a = inva[k];
+    1.31 :   402740: ld1d    {z28.d}, p6/z, [x15, x1, lsl #3]
+         :            const double xj = rx[j0 + k], yj = ry[j0 + k], zj = rz[j0 + k];
+    0.13 :   402744: ld1d    {z25.d}, p6/z, [x17, x1, lsl #3]
+         :            const double i4a = i2a * i2a, i6a = i4a * i2a, i8a = i4a * i4a;
+    0.42 :   402748: fmul    z30.d, z28.d, z28.d
+         :
+         :            const double i2b = invb[k];
+         :            const double i4b = i2b * i2b, i6b = i4b * i2b, i8b = i4b * i4b;
+         :            const double fb = i8b * ((i2b + i2b) * i4b - 1.0);
+         :
+         :            const double pxa = (xa - xj) * fa, pya = (ya - yj) * fa, pza = (za - zj) * fa;
+    0.43 :   40274c: fsub    z31.d, z9.d, z25.d
+         :            const double i4a = i2a * i2a, i6a = i4a * i2a, i8a = i4a * i4a;
+    2.08 :   402750: fmul    z28.d, z30.d, z28.d
+         :            const double fa = i8a * ((i2a + i2a) * i4a - 1.0);
+    0.65 :   402754: movprfx z29, z12
+    0.00 :   402758: fmla    z29.d, p7/m, z28.d, z27.d
+         :            fyb += pyb;
+         :            fza += pza;
+         :            fzb += pzb;
+         :
+         :            /* -f para j (cada k escreve num j diferente) */
+         :            gx[j0 + k] -= pxa + pxb;
+    0.23 :   40275c: ld1d    {z1.d}, p6/z, [x2]
+         :            const double pxb = (xb - xj) * fb, pyb = (yb - yj) * fb, pzb = (zb - zj) * fb;
+    0.00 :   402760: fsub    z25.d, z13.d, z25.d
+         :            ua += i6a * (i6a - 1.0);
+    1.93 :   402764: movprfx z0, z28
+    0.00 :   402768: fsub    z0.d, p7/m, z0.d, #1.0
+         :            const double fa = i8a * ((i2a + i2a) * i4a - 1.0);
+    0.00 :   40276c: fmul    z30.d, z30.d, z30.d
+    2.74 :   402770: fmul    z30.d, z29.d, z30.d
+         :            const double i2b = invb[k];
+    0.01 :   402774: ld1d    {z29.d}, p6/z, [x14, x1, lsl #3]
+         :            gx[j0 + k] -= pxa + pxb;
+    5.82 :   402778: fmls    z1.d, p7/m, z31.d, z30.d
+         :            const double i4b = i2b * i2b, i6b = i4b * i2b, i8b = i4b * i4b;
+    0.02 :   40277c: fmul    z26.d, z29.d, z29.d
+         :            fxa += pxa;
+    5.49 :   402780: fmla    z24.d, p6/m, z31.d, z30.d
+         :            const double i4b = i2b * i2b, i6b = i4b * i2b, i8b = i4b * i4b;
+    0.03 :   402784: fmul    z29.d, z26.d, z29.d
+         :            const double fb = i8b * ((i2b + i2b) * i4b - 1.0);
+    2.09 :   402788: fmul    z26.d, z26.d, z26.d
+    0.01 :   40278c: movprfx z31, z12
+    0.00 :   402790: fmla    z31.d, p7/m, z29.d, z27.d
+    0.23 :   402794: fmul    z31.d, z31.d, z26.d
+         :            gx[j0 + k] -= pxa + pxb;
+    5.00 :   402798: fmls    z1.d, p7/m, z25.d, z31.d
+         :            ua += i6a * (i6a - 1.0);
+    5.55 :   40279c: fmla    z21.d, p6/m, z0.d, z28.d
+         :            const double xj = rx[j0 + k], yj = ry[j0 + k], zj = rz[j0 + k];
+    0.00 :   4027a0: ld1d    {z26.d}, p6/z, [x12, x1, lsl #3]
+    0.05 :   4027a4: ld1d    {z28.d}, p6/z, [x11, x1, lsl #3]
+         :            const double pxa = (xa - xj) * fa, pya = (ya - yj) * fa, pza = (za - zj) * fa;
+    0.02 :   4027a8: fsub    z0.d, z10.d, z26.d
+         :            const double pxb = (xb - xj) * fb, pyb = (yb - yj) * fb, pzb = (zb - zj) * fb;
+    1.46 :   4027ac: fsub    z26.d, z14.d, z26.d
+         :            gx[j0 + k] -= pxa + pxb;
+    0.00 :   4027b0: st1d    {z1.d}, p6, [x2]
+         :            gy[j0 + k] -= pya + pyb;
+    0.08 :   4027b4: ld1d    {z1.d}, p6/z, [x5]
+    0.28 :   4027b8: fmls    z1.d, p7/m, z0.d, z30.d
+    1.82 :   4027bc: fmls    z1.d, p7/m, z26.d, z31.d
+         :            fxb += pxb;
+    0.00 :   4027c0: fmla    z20.d, p6/m, z25.d, z31.d
+         :            gy[j0 + k] -= pya + pyb;
+    0.02 :   4027c4: st1d    {z1.d}, p6, [x5]
+         :            gz[j0 + k] -= pza + pzb;
+    0.17 :   4027c8: ld1d    {z25.d}, p6/z, [x3]
+         :            fyb += pyb;
+    1.84 :   4027cc: fmla    z19.d, p6/m, z26.d, z31.d
+         :            for (int k = 0; k < n; k++)
+    0.00 :   4027d0: add     x1, x1, #0x8
+         :            fya += pya;
+    0.02 :   4027d4: fmla    z23.d, p6/m, z0.d, z30.d
+         :            const double pxa = (xa - xj) * fa, pya = (ya - yj) * fa, pza = (za - zj) * fa;
+    0.06 :   4027d8: fsub    z1.d, z11.d, z28.d
+         :            const double pxb = (xb - xj) * fb, pyb = (yb - yj) * fb, pzb = (zb - zj) * fb;
+    1.30 :   4027dc: fsub    z28.d, z15.d, z28.d
+         :            gz[j0 + k] -= pza + pzb;
+    0.28 :   4027e0: fmls    z25.d, p7/m, z1.d, z30.d
+    0.94 :   4027e4: fmls    z25.d, p7/m, z28.d, z31.d
+    0.00 :   4027e8: st1d    {z25.d}, p6, [x3]
+         :            fzb += pzb;
+    1.74 :   4027ec: fmla    z18.d, p6/m, z28.d, z31.d
+         :            fza += pza;
+    0.00 :   4027f0: fmla    z22.d, p6/m, z1.d, z30.d
+         :            ub += i6b * (i6b - 1.0);
+    0.06 :   4027f4: movprfx z31, z29
+    0.00 :   4027f8: fsub    z31.d, p7/m, z31.d, #1.0
+    0.00 :   4027fc: add     x2, x2, #0x40
+    1.46 :   402800: fmla    z17.d, p6/m, z31.d, z29.d
+    0.00 :   402804: add     x5, x5, #0x40
+    0.01 :   402808: add     x3, x3, #0x40
+    0.00 :   40280c: whilelo p6.d, w1, w0
+    1.36 :   402810: b.ne    402740 <computeAccelerations._omp_fn.0+0x4a0>  // b.any
+    0.07 :   402814: ldr     d31, [sp, #168]
+    0.46 :   402818: faddv   d24, p7, z24.d
+    0.85 :   40281c: faddv   d23, p7, z23.d
+    0.21 :   402820: faddv   d22, p7, z22.d
+    0.21 :   402824: faddv   d21, p7, z21.d
+    0.16 :   402828: faddv   d20, p7, z20.d
+    0.27 :   40282c: faddv   d19, p7, z19.d
+    0.55 :   402830: faddv   d18, p7, z18.d
+    0.46 :   402834: faddv   d17, p7, z17.d
+    0.18 :   402838: fadd    d8, d8, d24
+    0.00 :   40283c: fadd    d7, d7, d23
+    0.02 :   402840: fadd    d6, d6, d22
+    0.00 :   402844: fadd    d2, d2, d21
+    0.00 :   402848: fadd    d5, d5, d20
+    0.00 :   40284c: fadd    d4, d4, d19
+    0.03 :   402850: fadd    d3, d3, d18
+    0.06 :   402854: fadd    d16, d16, d17
+         :            for (int j0 = (i + 1) & ~7; j0 < N; j0 += BLK) /* j > i, j0 alinhado a 8 */
+    0.00 :   402858: add     w19, w19, #0x200
+    0.00 :   40285c: sub     w28, w28, #0x200
+    0.05 :   402860: add     x23, x23, #0x1, lsl #12
+    0.00 :   402864: add     x17, x17, #0x1, lsl #12
+    0.00 :   402868: add     x12, x12, #0x1, lsl #12
+    0.00 :   40286c: add     x11, x11, #0x1, lsl #12
+    0.03 :   402870: cmp     w4, w19
+    0.00 :   402874: b.gt    4024a0 <computeAccelerations._omp_fn.0+0x200>
+         :            }
+         :
+         :            gx[i] += fxa;
+         :            gy[i] += fya;
+         :            gz[i] += fza;
+         :            pot_t += ua;
+    0.00 :   402878: fadd    d31, d31, d2
+    0.00 :   40287c: ldp     w0, w2, [sp, #232]
+    0.08 :   402880: ldp     x3, x6, [sp, #200]
+    0.00 :   402884: ldp     x5, x7, [sp, #216]
+         :            gx[i] += fxa;
+    0.01 :   402888: ldr     d30, [x3, x13, lsl #3]
+    0.16 :   40288c: fadd    d30, d30, d8
+    0.00 :   402890: str     d30, [x3, x13, lsl #3]
+         :            gy[i] += fya;
+    0.01 :   402894: ldr     d30, [x6, x13, lsl #3]
+    0.06 :   402898: fadd    d30, d30, d7
+    0.00 :   40289c: str     d30, [x6, x13, lsl #3]
+         :            gz[i] += fza;
+    0.00 :   4028a0: ldr     d30, [x5, x13, lsl #3]
+    0.02 :   4028a4: fadd    d30, d30, d6
+    0.03 :   4028a8: str     d30, [x5, x13, lsl #3]
+         :            if (tem_b)
+    0.00 :   4028ac: cmp     w2, w4
+    0.00 :   4028b0: b.ge    4028ec <computeAccelerations._omp_fn.0+0x64c>  // b.tcont
+         :            {
+         :            gx[ib] += fxb;
+    0.01 :   4028b4: sbfiz   x18, x18, #3, #32
+    0.01 :   4028b8: add     x1, x3, x18
+    0.00 :   4028bc: ldr     d30, [x1]
+    0.00 :   4028c0: fadd    d30, d30, d5
+    0.00 :   4028c4: str     d30, [x1]
+         :            gy[ib] += fyb;
+         :            gz[ib] += fzb;
+         :            pot_t += ub;
+    0.00 :   4028c8: fadd    d31, d31, d16
+         :            gy[ib] += fyb;
+    0.00 :   4028cc: add     x1, x6, x18
+    0.00 :   4028d0: ldr     d30, [x1]
+    0.00 :   4028d4: fadd    d30, d30, d4
+    0.00 :   4028d8: str     d30, [x1]
+         :            gz[ib] += fzb;
+    0.00 :   4028dc: add     x18, x5, x18
+    0.00 :   4028e0: ldr     d30, [x18]
+    0.01 :   4028e4: fadd    d30, d30, d3
+    0.00 :   4028e8: str     d30, [x18]
+         :            pot_t += ub;
+    0.00 :   4028ec: add     x13, x13, #0x2
+    0.00 :   4028f0: add     w2, w2, #0x2
+    0.00 :   4028f4: cmp     w0, w13
+    0.00 :   4028f8: b.gt    402404 <computeAccelerations._omp_fn.0+0x164>
+    0.00 :   4028fc: mov     x28, x3
+    0.00 :   402900: mov     x23, x7
+    0.00 :   402904: mov     w19, w8
+    0.00 :   402908: add     x1, sp, #0xf8
+    0.00 :   40290c: add     x0, sp, #0xf0
+    0.00 :   402910: str     x9, [sp, #168]
+    0.00 :   402914: str     d31, [sp, #200]
+    0.00 :   402918: bl      400bc0 <GOMP_loop_nonmonotonic_dynamic_next@plt>
+    0.00 :   40291c: ldr     x3, [sp, #168]
+    0.00 :   402920: ldr     d31, [sp, #200]
+    0.00 :   402924: tbnz    w0, #0, 4023a4 <computeAccelerations._omp_fn.0+0x104>
+    0.00 :   402928: fmov    d8, d31
+    0.00 :   40292c: mov     x21, x3
+    0.00 :   402930: ldp     x25, x26, [sp, #64]
+    0.00 :   402934: ldp     d10, d11, [sp, #112]
+    0.00 :   402938: ldp     d12, d13, [sp, #128]
+    0.00 :   40293c: ldp     d14, d15, [sp, #144]
+    0.00 :   402940: bl      400be0 <GOMP_loop_end@plt>
+         :            }
+         :            } /* barreira implícita: todos os fpx/fpy/fpz completos */
+         :
+         :            pot_parcial[t][0] = pot_t;
+    0.00 :   402944: sbfiz   x0, x19, #8, #32
+    0.00 :   402948: adrp    x1, 1a98000 <fp+0x1613600>
+    0.00 :   40294c: add     x1, x1, #0xa00
+    0.00 :   402950: str     d8, [x1, x0]
+         :            if (t == 0)
+         :            nthreads = omp_get_num_threads();
+         :
+         :            /* Reducao: a[j] = 24 * soma das threads. Os privados sao limpos no inicio do proximo passo. */
+         :            const int nt = omp_get_num_threads();
+    0.00 :   402954: bl      400c80 <omp_get_num_threads@plt>
+    0.00 :   402958: mov     w5, w0
+         :            if (t == 0)
+    0.00 :   40295c: cbnz    w19, 402964 <computeAccelerations._omp_fn.0+0x6c4>
+         :            nthreads = omp_get_num_threads();
+    0.00 :   402960: str     w0, [x21]
+         :            az[j] = 24.0 * sz;
+         :            }
+         :            #else
+         :            /* Ao contrario de 'for j -> for s', vectoriza sobre indices j contiguos.
+         :            O somatorio por cada j continua na mesma ordem de threads s. */
+         :            #pragma omp for schedule(static)
+    0.00 :   402964: adrp    x0, 420000 <GOMP_loop_nonmonotonic_dynamic_next@GOMP_4.5>
+    0.00 :   402968: ldr     w3, [x0, #768]
+    0.00 :   40296c: adds    w1, w3, #0x1f
+    0.00 :   402970: add     w0, w3, #0x3e
+    0.00 :   402974: csel    w0, w0, w1, mi  // mi = first
+    0.00 :   402978: asr     w0, w0, #5
+    0.00 :   40297c: sdiv    w1, w0, w5
+    0.00 :   402980: msub    w0, w1, w5, w0
+    0.00 :   402984: cmp     w19, w0
+    0.00 :   402988: cinc    w1, w1, lt      // lt = tstop
+    0.00 :   40298c: csel    w0, w0, wzr, ge // ge = tcont
+    0.00 :   402990: madd    w0, w1, w19, w0
+    0.00 :   402994: add     w1, w1, w0
+    0.00 :   402998: cmp     w0, w1
+    0.00 :   40299c: b.ge    402cd0 <computeAccelerations._omp_fn.0+0xa30>  // b.tcont
+    0.00 :   4029a0: sxtw    x8, w0
+    0.00 :   4029a4: lsl     w12, w1, #5
+    0.00 :   4029a8: sub     w3, w3, w0, lsl #5
+    0.00 :   4029ac: mov     w6, #0x1d7                      // #471
+    0.00 :   4029b0: sbfiz   x0, x0, #8, #32
+    0.00 :   4029b4: smaddl  x6, w5, w6, x8
+    0.00 :   4029b8: add     x11, x27, x0
+    0.00 :   4029bc: adrp    x2, 43f000 <ay+0x8f00>
+    0.00 :   4029c0: adrp    x1, 436000 <az+0x9c00>
+    0.00 :   4029c4: add     x2, x2, #0xe00
+    0.00 :   4029c8: add     x1, x1, #0x100
+    0.00 :   4029cc: add     x2, x0, x2
+    0.00 :   4029d0: add     x1, x0, x1
+    0.00 :   4029d4: adrp    x4, 42c000 <parciais+0xbc00>
+    0.00 :   4029d8: mov     x17, #0x3a00                    // #14848
+    0.00 :   4029dc: add     x4, x4, #0x400
+         :            {
+         :            const int n = (N - j0 < RED_BLK) ? N - j0 : RED_BLK;
+         :            double sx[RED_BLK] = {0.0};
+         :            double sy[RED_BLK] = {0.0};
+         :            double sz[RED_BLK] = {0.0};
+         :            for (int s = 0; s < nt; s++)
+    0.00 :   4029e0: mov     x13, #0xd700                    // #55040
+    0.00 :   4029e4: lsl     x8, x8, #5
+    0.00 :   4029e8: add     x6, x27, x6, lsl #8
+         :            const int n = (N - j0 < RED_BLK) ? N - j0 : RED_BLK;
+    0.00 :   4029ec: mov     w19, #0x20                      // #32
+    0.00 :   4029f0: add     x0, x0, x4
+         :            }
+         :            }
+         :            #pragma omp simd
+         :            for (int k = 0; k < n; k++)
+         :            {
+         :            ax[j0 + k] = 24.0 * sx[k];
+    0.00 :   4029f4: fmov    z31.d, #2.400000000000000000e+01
+    0.00 :   4029f8: mov     w16, #0x8                       // #8
+    0.00 :   4029fc: ptrue   p15.d, vl8
+    0.00 :   402a00: mov     w15, #0x10                      // #16
+    0.00 :   402a04: mov     w14, #0x18                      // #24
+    0.00 :   402a08: mov     x18, #0x9d00                    // #40192
+    0.00 :   402a0c: movk    x17, #0x1, lsl #16
+         :            for (int s = 0; s < nt; s++)
+    0.00 :   402a10: movk    x13, #0x1, lsl #16
+    0.00 :   402a14: stp     d14, d15, [sp, #144]
+         :            double sx[RED_BLK] = {0.0};
+    0.00 :   402a18: movi    v15.4s, #0x0
+         :            const int n = (N - j0 < RED_BLK) ? N - j0 : RED_BLK;
+    0.00 :   402a1c: cmp     w3, #0x20
+         :            double sx[RED_BLK] = {0.0};
+    0.00 :   402a20: stp     q15, q15, [sp, #256]
+    0.00 :   402a24: stp     q15, q15, [sp, #288]
+    0.00 :   402a28: stp     q15, q15, [sp, #320]
+    0.00 :   402a2c: stp     q15, q15, [sp, #352]
+    0.00 :   402a30: stp     q15, q15, [sp, #384]
+    0.00 :   402a34: stp     q15, q15, [sp, #416]
+    0.00 :   402a38: stp     q15, q15, [sp, #448]
+    0.00 :   402a3c: stp     q15, q15, [sp, #480]
+         :            double sy[RED_BLK] = {0.0};
+    0.00 :   402a40: stp     q15, q15, [sp, #512]
+    0.00 :   402a44: stp     q15, q15, [sp, #544]
+    0.00 :   402a48: stp     q15, q15, [sp, #576]
+    0.00 :   402a4c: stp     q15, q15, [sp, #608]
+    0.00 :   402a50: stp     q15, q15, [sp, #640]
+    0.00 :   402a54: stp     q15, q15, [sp, #672]
+    0.00 :   402a58: stp     q15, q15, [sp, #704]
+    0.00 :   402a5c: stp     q15, q15, [sp, #736]
+         :            double sz[RED_BLK] = {0.0};
+    0.00 :   402a60: stp     q15, q15, [sp, #768]
+    0.00 :   402a64: stp     q15, q15, [sp, #800]
+    0.00 :   402a68: stp     q15, q15, [sp, #832]
+    0.00 :   402a6c: stp     q15, q15, [sp, #864]
+    0.00 :   402a70: stp     q15, q15, [sp, #896]
+    0.00 :   402a74: stp     q15, q15, [sp, #928]
+    0.00 :   402a78: stp     q15, q15, [sp, #960]
+    0.00 :   402a7c: stp     q15, q15, [sp, #992]
+         :            const int n = (N - j0 < RED_BLK) ? N - j0 : RED_BLK;
+    0.00 :   402a80: csel    w4, w3, w19, le
+         :            for (int s = 0; s < nt; s++)
+    0.00 :   402a84: cmp     w5, #0x0
+    0.00 :   402a88: b.le    402d20 <computeAccelerations._omp_fn.0+0xa80>
+    0.00 :   402a8c: cmp     w3, #0x0
+    0.00 :   402a90: b.le    402ca8 <computeAccelerations._omp_fn.0+0xa08>
+    0.00 :   402a94: add     x10, x11, x18
+    0.00 :   402a98: add     x9, x11, x17
+    0.00 :   402a9c: whilelo p3.d, wzr, w4
+    0.00 :   402aa0: mov     x7, x11
+    0.00 :   402aa4: whilelo p4.d, w16, w4
+    0.00 :   402aa8: whilelo p5.d, w15, w4
+    0.00 :   402aac: whilelo p6.d, w14, w4
+         :            sy[k] += fp[s].y[j0 + k];
+    0.02 :   402ab0: add     x20, sp, #0x200
+    0.02 :   402ab4: ld1d    {z17.d}, p3/z, [x20]
+         :            sx[k] += fp[s].x[j0 + k];
+    0.01 :   402ab8: ld1d    {z19.d}, p3/z, [sp, #4, mul vl]
+    0.06 :   402abc: ld1d    {z18.d}, p3/z, [x7]
+    1.26 :   402ac0: fadd    z18.d, z19.d, z18.d
+    0.00 :   402ac4: ptest   p15, p4.b
+         :            sz[k] += fp[s].z[j0 + k];
+    0.00 :   402ac8: add     x20, sp, #0x300
+    0.01 :   402acc: ld1d    {z7.d}, p3/z, [x20]
+         :            sx[k] += fp[s].x[j0 + k];
+    0.13 :   402ad0: st1d    {z18.d}, p3, [sp, #4, mul vl]
+         :            sy[k] += fp[s].y[j0 + k];
+    0.02 :   402ad4: ld1d    {z16.d}, p3/z, [x10]
+    0.21 :   402ad8: fadd    z16.d, z17.d, z16.d
+    0.00 :   402adc: add     x20, sp, #0x200
+    0.09 :   402ae0: st1d    {z16.d}, p3, [x20]
+         :            sz[k] += fp[s].z[j0 + k];
+    0.04 :   402ae4: ld1d    {z6.d}, p3/z, [x9]
+    0.74 :   402ae8: fadd    z6.d, z7.d, z6.d
+    0.00 :   402aec: add     x20, sp, #0x300
+    0.10 :   402af0: st1d    {z6.d}, p3, [x20]
+    0.00 :   402af4: b.eq    402bc8 <computeAccelerations._omp_fn.0+0x928>  // b.none
+         :            sy[k] += fp[s].y[j0 + k];
+    0.00 :   402af8: add     x20, sp, #0x240
+    0.00 :   402afc: ld1d    {z3.d}, p4/z, [x20]
+         :            sx[k] += fp[s].x[j0 + k];
+    0.02 :   402b00: ld1d    {z5.d}, p4/z, [sp, #5, mul vl]
+    0.00 :   402b04: ld1d    {z4.d}, p4/z, [x7, #1, mul vl]
+    0.00 :   402b08: fadd    z4.d, z5.d, z4.d
+    0.00 :   402b0c: ptest   p15, p5.b
+         :            sz[k] += fp[s].z[j0 + k];
+    0.03 :   402b10: add     x20, sp, #0x340
+    0.00 :   402b14: ld1d    {z1.d}, p4/z, [x20]
+         :            sx[k] += fp[s].x[j0 + k];
+    0.00 :   402b18: st1d    {z4.d}, p4, [sp, #5, mul vl]
+         :            sy[k] += fp[s].y[j0 + k];
+    0.00 :   402b1c: ld1d    {z2.d}, p4/z, [x10, #1, mul vl]
+    0.02 :   402b20: fadd    z2.d, z3.d, z2.d
+    0.00 :   402b24: add     x20, sp, #0x240
+    0.00 :   402b28: st1d    {z2.d}, p4, [x20]
+         :            sz[k] += fp[s].z[j0 + k];
+    0.00 :   402b2c: ld1d    {z29.d}, p4/z, [x9, #1, mul vl]
+    0.02 :   402b30: fadd    z29.d, z1.d, z29.d
+    0.00 :   402b34: add     x20, sp, #0x340
+    0.00 :   402b38: st1d    {z29.d}, p4, [x20]
+    0.00 :   402b3c: b.eq    402bc8 <computeAccelerations._omp_fn.0+0x928>  // b.none
+         :            sy[k] += fp[s].y[j0 + k];
+    0.00 :   402b40: add     x20, sp, #0x280
+    0.00 :   402b44: ld1d    {z27.d}, p5/z, [x20]
+         :            sx[k] += fp[s].x[j0 + k];
+    0.00 :   402b48: ld1d    {z0.d}, p5/z, [sp, #6, mul vl]
+    0.00 :   402b4c: ld1d    {z28.d}, p5/z, [x7, #2, mul vl]
+    0.02 :   402b50: fadd    z28.d, z0.d, z28.d
+    0.00 :   402b54: st1d    {z28.d}, p5, [sp, #6, mul vl]
+         :            sy[k] += fp[s].y[j0 + k];
+    0.00 :   402b58: ld1d    {z26.d}, p5/z, [x10, #2, mul vl]
+    0.00 :   402b5c: add     x20, sp, #0x280
+    0.00 :   402b60: fadd    z26.d, z27.d, z26.d
+    0.00 :   402b64: st1d    {z26.d}, p5, [x20]
+         :            sz[k] += fp[s].z[j0 + k];
+    0.00 :   402b68: ld1d    {z24.d}, p5/z, [x9, #2, mul vl]
+    0.00 :   402b6c: ptest   p15, p6.b
+    0.01 :   402b70: add     x20, sp, #0x380
+    0.00 :   402b74: ld1d    {z25.d}, p5/z, [x20]
+    0.00 :   402b78: fadd    z24.d, z25.d, z24.d
+    0.00 :   402b7c: add     x20, sp, #0x380
+    0.01 :   402b80: st1d    {z24.d}, p5, [x20]
+    0.00 :   402b84: b.eq    402bc8 <computeAccelerations._omp_fn.0+0x928>  // b.none
+         :            sy[k] += fp[s].y[j0 + k];
+    0.00 :   402b88: add     x20, sp, #0x2c0
+    0.00 :   402b8c: ld1d    {z20.d}, p6/z, [x20]
+         :            sx[k] += fp[s].x[j0 + k];
+    0.01 :   402b90: ld1d    {z23.d}, p6/z, [x7, #3, mul vl]
+    0.00 :   402b94: ld1d    {z22.d}, p6/z, [sp, #7, mul vl]
+    0.00 :   402b98: fadd    z22.d, z23.d, z22.d
+         :            sz[k] += fp[s].z[j0 + k];
+    0.00 :   402b9c: add     x20, sp, #0x3c0
+    0.01 :   402ba0: ld1d    {z19.d}, p6/z, [x20]
+         :            sx[k] += fp[s].x[j0 + k];
+    0.00 :   402ba4: st1d    {z22.d}, p6, [sp, #7, mul vl]
+         :            sy[k] += fp[s].y[j0 + k];
+    0.00 :   402ba8: ld1d    {z21.d}, p6/z, [x10, #3, mul vl]
+    0.00 :   402bac: fadd    z20.d, z21.d, z20.d
+    0.01 :   402bb0: add     x20, sp, #0x2c0
+    0.00 :   402bb4: st1d    {z20.d}, p6, [x20]
+         :            sz[k] += fp[s].z[j0 + k];
+    0.00 :   402bb8: ld1d    {z30.d}, p6/z, [x9, #3, mul vl]
+    0.00 :   402bbc: fadd    z19.d, z30.d, z19.d
+    0.01 :   402bc0: add     x20, sp, #0x3c0
+    0.00 :   402bc4: st1d    {z19.d}, p6, [x20]
+         :            for (int s = 0; s < nt; s++)
+    0.00 :   402bc8: add     x7, x7, x13
+    0.00 :   402bcc: add     x10, x10, x13
+    0.01 :   402bd0: add     x9, x9, x13
+    0.00 :   402bd4: cmp     x7, x6
+    0.00 :   402bd8: b.ne    402ab0 <computeAccelerations._omp_fn.0+0x810>  // b.any
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402bdc: add     x7, sp, #0x200
+    0.00 :   402be0: whilelo p6.d, wzr, w4
+         :            ax[j0 + k] = 24.0 * sx[k];
+    0.00 :   402be4: ld1d    {z18.d}, p6/z, [sp, #4, mul vl]
+    0.00 :   402be8: fmul    z18.d, z18.d, z31.d
+    0.00 :   402bec: st1d    {z18.d}, p6, [x2]
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402bf0: ld1d    {z17.d}, p6/z, [x7]
+    0.00 :   402bf4: fmul    z17.d, z17.d, z31.d
+         :            az[j0 + k] = 24.0 * sz[k];
+    0.00 :   402bf8: add     x7, sp, #0x300
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402bfc: st1d    {z17.d}, p6, [x1]
+         :            az[j0 + k] = 24.0 * sz[k];
+    0.00 :   402c00: ld1d    {z16.d}, p6/z, [x7]
+    0.00 :   402c04: fmul    z16.d, z16.d, z31.d
+    0.00 :   402c08: st1d    {z16.d}, p6, [x0]
+    0.00 :   402c0c: whilelo p6.d, w16, w4
+    0.00 :   402c10: b.eq    402ca8 <computeAccelerations._omp_fn.0+0xa08>  // b.none
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402c14: add     x7, sp, #0x240
+         :            ax[j0 + k] = 24.0 * sx[k];
+    0.00 :   402c18: ld1d    {z7.d}, p6/z, [sp, #5, mul vl]
+    0.01 :   402c1c: fmul    z7.d, z7.d, z31.d
+    0.00 :   402c20: st1d    {z7.d}, p6, [x2, #1, mul vl]
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402c24: ld1d    {z6.d}, p6/z, [x7]
+    0.01 :   402c28: fmul    z6.d, z6.d, z31.d
+    0.00 :   402c2c: st1d    {z6.d}, p6, [x1, #1, mul vl]
+         :            az[j0 + k] = 24.0 * sz[k];
+    0.00 :   402c30: add     x7, sp, #0x340
+    0.00 :   402c34: ld1d    {z5.d}, p6/z, [x7]
+    0.00 :   402c38: fmul    z5.d, z5.d, z31.d
+    0.00 :   402c3c: st1d    {z5.d}, p6, [x0, #1, mul vl]
+    0.00 :   402c40: whilelo p6.d, w15, w4
+    0.00 :   402c44: b.eq    402ca8 <computeAccelerations._omp_fn.0+0xa08>  // b.none
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402c48: add     x7, sp, #0x280
+         :            ax[j0 + k] = 24.0 * sx[k];
+    0.00 :   402c4c: ld1d    {z4.d}, p6/z, [sp, #6, mul vl]
+    0.00 :   402c50: fmul    z4.d, z4.d, z31.d
+    0.00 :   402c54: st1d    {z4.d}, p6, [x2, #2, mul vl]
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402c58: ld1d    {z3.d}, p6/z, [x7]
+    0.00 :   402c5c: fmul    z3.d, z3.d, z31.d
+    0.00 :   402c60: st1d    {z3.d}, p6, [x1, #2, mul vl]
+         :            az[j0 + k] = 24.0 * sz[k];
+    0.00 :   402c64: add     x7, sp, #0x380
+    0.00 :   402c68: ld1d    {z2.d}, p6/z, [x7]
+    0.00 :   402c6c: fmul    z2.d, z2.d, z31.d
+    0.00 :   402c70: st1d    {z2.d}, p6, [x0, #2, mul vl]
+    0.00 :   402c74: whilelo p6.d, w14, w4
+    0.00 :   402c78: b.eq    402ca8 <computeAccelerations._omp_fn.0+0xa08>  // b.none
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402c7c: add     x4, sp, #0x2c0
+         :            ax[j0 + k] = 24.0 * sx[k];
+    0.00 :   402c80: ld1d    {z1.d}, p6/z, [sp, #7, mul vl]
+    0.00 :   402c84: fmul    z1.d, z1.d, z31.d
+    0.00 :   402c88: st1d    {z1.d}, p6, [x2, #3, mul vl]
+         :            ay[j0 + k] = 24.0 * sy[k];
+    0.00 :   402c8c: ld1d    {z0.d}, p6/z, [x4]
+    0.00 :   402c90: fmul    z0.d, z0.d, z31.d
+    0.00 :   402c94: st1d    {z0.d}, p6, [x1, #3, mul vl]
+         :            az[j0 + k] = 24.0 * sz[k];
+    0.00 :   402c98: add     x4, sp, #0x3c0
+    0.00 :   402c9c: ld1d    {z29.d}, p6/z, [x4]
+    0.00 :   402ca0: fmul    z29.d, z29.d, z31.d
+    0.00 :   402ca4: st1d    {z29.d}, p6, [x0, #3, mul vl]
+    0.00 :   402ca8: sub     w3, w3, #0x20
+    0.00 :   402cac: add     x2, x2, #0x100
+    0.00 :   402cb0: add     x1, x1, #0x100
+    0.00 :   402cb4: add     x0, x0, #0x100
+    0.00 :   402cb8: add     x6, x6, #0x100
+    0.00 :   402cbc: add     x11, x11, #0x100
+    0.00 :   402cc0: add     x8, x8, #0x20
+    0.00 :   402cc4: cmp     w12, w8
+    0.00 :   402cc8: b.gt    402a1c <computeAccelerations._omp_fn.0+0x77c>
+    0.00 :   402ccc: ldp     d14, d15, [sp, #144]
+    0.00 :   402cd0: bl      400bf0 <GOMP_barrier@plt>
+         :            #pragma omp parallel
+    0.00 :   402cd4: ldp     x19, x20, [sp, #16]
+    0.00 :   402cd8: ldp     x21, x22, [sp, #32]
+    0.00 :   402cdc: ldp     x23, x24, [sp, #48]
+    0.00 :   402ce0: ldp     x27, x28, [sp, #80]
+    0.00 :   402ce4: ldp     d8, d9, [sp, #96]
+    0.00 :   402ce8: ldp     x29, x30, [sp]
+    0.00 :   402cec: mov     x12, #0x44f0                    // #17648
+    0.00 :   402cf0: add     sp, sp, x12
+    0.00 :   402cf4: ret
+         :            int k = 0;
+    0.00 :   402cf8: mov     w1, #0x0                        // #0
+    0.00 :   402cfc: b       402604 <computeAccelerations._omp_fn.0+0x364>
+         :            double fxb = 0.0, fyb = 0.0, fzb = 0.0, ub = 0.0;
+    0.00 :   402d00: movi    d16, #0x0
+    0.00 :   402d04: fmov    d3, d16
+    0.00 :   402d08: fmov    d4, d16
+    0.00 :   402d0c: fmov    d5, d16
+         :            double fxa = 0.0, fya = 0.0, fza = 0.0, ua = 0.0;
+    0.00 :   402d10: fmov    d6, d16
+    0.00 :   402d14: fmov    d7, d16
+    0.00 :   402d18: fmov    d8, d16
+    0.00 :   402d1c: b       402888 <computeAccelerations._omp_fn.0+0x5e8>
+    0.00 :   402d20: cmp     w3, #0x0
+    0.00 :   402d24: b.gt    402bdc <computeAccelerations._omp_fn.0+0x93c>
+    0.00 :   402d28: b       402ca8 <computeAccelerations._omp_fn.0+0xa08>

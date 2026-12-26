@@ -1,0 +1,59 @@
+################ INFO
+data:      Mon Nov 16 17:26:07 WET 2026
+nó:        cna0038.deucalion.macc.fccn.pt
+gcc:       gcc (GCC) 15.2.0
+threads:   48
+schedule:  (o que está no código)
+md5 src:   83ae7bb371e6b8d7bd36fc278cf5d117  src/MD.cpp 016bbf5fe0e563646d59d6a4622dcc9b  src/forces.c 669ac671f70f54b684289b4fdffd58b4  src/newton.c 
+CFLAGS:    CFLAGS  = -O3 -ffast-math -fopenmp -mcpu=a64fx -msve-vector-bits=512
+KERNEL:    KERNEL_FLAGS = -mlow-precision-div
+kernel:    src/newton.c
+
+################ THREADS=48
+======== RUN 1: perf stat x 10 (tempo total + contadores)
+  run 1: 0.013950624 s
+  run 2: 0.009845499 s
+  run 3: 0.010058230 s
+  run 4: 0.010107400 s
+  run 5: 0.009903619 s
+  run 6: 0.010529193 s
+  run 7: 0.010367162 s
+  run 8: 0.010386732 s
+  run 9: 0.010171340 s
+  run 10: 0.010159201 s
+  média:   0.0105 s
+  melhor:  0.0098 s
+  pior:    0.0140 s
+  mediana: 0.0102 s
+--- contadores da run mediana (run 10):
+Maximum number of particles is 5000
+
+ Performance counter stats for './md':
+
+              7.96 msec task-clock                #    0.783 CPUs utilized          
+          15840895      cycles                    #    1.990 GHz                      (43.83%)
+           5893921      instructions              #    0.37  insn per cycle         
+           3955754      L1-dcache-loads           #  497.046 M/sec                  
+             55719      L1-dcache-load-misses     #    1.41% of all L1-dcache accesses
+           1138177      br_pred                   #  143.014 M/sec                  
+             52932      br_mis_pred               #    6.651 M/sec                  
+     <not counted>      fp_dp_fixed_ops_spec                                          (0.00%)
+     <not counted>      fp_dp_scale_ops_spec                                          (0.00%)
+
+       0.010159201 seconds time elapsed
+
+       0.009158000 seconds user
+       0.000000000 seconds sys
+
+
+======== RUN 2: perf record + report (% por função)
+    92.41%  [unknown]           [k] 0xffff000010096d54
+     5.11%  [unknown]           [k] 0xffff000010081504
+     2.28%  ld-2.28.so          [.] __GI___tunables_init
+     0.13%  libgomp.so.1.0.0    [.] getenv@plt
+     0.06%  ld-2.28.so          [.] _dl_start
+     0.00%  libgomp.so.1.0.0    [.] gomp_init_affinity
+     0.00%  ld-2.28.so          [.] _start
+     0.00%  libpthread-2.28.so  [.] pthread_setaffinity_np@@GLIBC_2.17
+
+################ FIM

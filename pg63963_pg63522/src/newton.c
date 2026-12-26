@@ -77,7 +77,37 @@ void computeAccelerations(void)
                     r2b[k] = dxb * dxb + dyb * dyb + dzb * dzb;
                 }
 
-                /* fase 2 */
+                // fase 2: 1/r2 em C (com -mlow-precision-div vira frecpe + frecps) e mais um passo de Newton para a precisão do double.
+                {
+                    int k = 0;
+                    for (; k + 16 <= n; k += 16)
+                    {
+                        for (int l = 0; l < 8; l++)
+                        {
+                            const double ra0 = r2a[k + l], rb0 = r2b[k + l];
+                            const double ra1 = r2a[k + 8 + l], rb1 = r2b[k + 8 + l];
+                            double xa0 = 1.0 / ra0, xb0 = 1.0 / rb0;
+                            double xa1 = 1.0 / ra1, xb1 = 1.0 / rb1;
+                            xa0 = xa0 * (2.0 - ra0 * xa0);
+                            xb0 = xb0 * (2.0 - rb0 * xb0);
+                            xa1 = xa1 * (2.0 - ra1 * xa1);
+                            xb1 = xb1 * (2.0 - rb1 * xb1);
+                            inva[k + l] = xa0;
+                            invb[k + l] = xb0;
+                            inva[k + 8 + l] = xa1;
+                            invb[k + 8 + l] = xb1;
+                        }
+                    }
+                    for (; k < n; k++)
+                    {
+                        const double ra = r2a[k], rb = r2b[k];
+                        const double xa = 1.0 / ra, xb = 1.0 / rb;
+                        inva[k] = xa * (2.0 - ra * xa);
+                        invb[k] = xb * (2.0 - rb * xb);
+                    }
+                }
+                /*
+                // fase 2
                 {
                     const svbool_t todos = svptrue_b64();
                     const svfloat64_t um = svdup_f64(1.0);
@@ -111,6 +141,8 @@ void computeAccelerations(void)
                         svst1(p1, invb + k + vl, pb1);
                     }
                 }
+                */
+
                 /* 1.º bloco: j <= i (para a) e j <= ib (para b) não são pares: força 0 */
                 for (int k = 0; j0 + k <= ib && k < n; k++)
                 {
