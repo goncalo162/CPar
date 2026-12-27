@@ -9,7 +9,8 @@
 #     --picos         corre também o micro-benchmark de picos (FP64 e PCIe), 1x por nó
 #     --energia       amostra a potência da GPU durante NREP_ENERGIA corridas (P4)
 #   KERNELS='regex'   só estes kernels no ncu (por defeito: todos)
-#   SKIP=20 COUNT=5   lançamentos saltados / medidos por kernel no ncu
+#   SKIP=20 COUNT=5   lançamentos saltados / medidos no ncu (contam todos os kernels que
+#                     passam no filtro KERNELS; com 5 kernels por passo, COUNT=5 ~ 1 de cada)
 #
 # Saída em OUTDIR/:
 #   nsys_*.csv            resumos do nsys (kernels, memcpy, API)
@@ -204,7 +205,7 @@ if (( ENERGIA )); then
     t0=$(date +%s.%N)
     for i in $(seq 1 "$NREP_ENERGIA"); do ./"$EXE" < "$INPUT" > /dev/null 2>&1; done
     t1=$(date +%s.%N); sleep 2; kill $SMI 2>/dev/null
-    awk -F', ' -v t="$(echo "$t1 - $t0" | bc -l)" -v n="$NREP_ENERGIA" \
+    awk -F', ' -v t="$(awk -v a="$t0" -v b="$t1" 'BEGIN{print b-a}')" -v n="$NREP_ENERGIA" \
         '{p[NR]=$2; s+=$2} END {printf "potência média: %.1f W  | tempo: %.2f s  | energia por corrida ~ %.2f J (inclui o arranque de cada processo)\n", s/NR, t, s/NR*t/n}' \
         "$OUT/energia.csv" | tee "$OUT/energia_resumo.txt"
 fi
