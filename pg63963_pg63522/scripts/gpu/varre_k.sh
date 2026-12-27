@@ -31,7 +31,7 @@ NCU_M+=,sm__throughput.avg.pct_of_peak_sustained_elapsed,launch__registers_per_t
 
 for K in $KS; do
     D="$OUT/k$K"; mkdir -p "$D"
-    make -B -s md_gpu K_POR_PART="$K" > "$D/build.txt" 2>&1 || { echo "ERRO na compilação (K=$K)"; cat "$D/build.txt"; exit 1; }
+    make -B -s md_gpu SO_FORCAS=1 K_POR_PART="$K" > "$D/build.txt" 2>&1 || { echo "ERRO na compilação (K=$K)"; cat "$D/build.txt"; exit 1; }
     mv md_gpu "$D/"
     cd "$D"      # os cp_*.txt de cada K ficam na sua pasta
     ./md_gpu < "$RAIZ/inputdata.txt" > /dev/null 2>&1

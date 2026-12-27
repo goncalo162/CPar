@@ -133,3 +133,138 @@ Validação: PASS. As médias são iguais à referência em todos os dígitos im
 Conclusão: a hipótese confirmou-se em parte. O kernel ficou nos 31,0 ms, dentro dos ~24 a 35 ms previstos, e o compute SOL passou dos 70%. As waves não passaram de 1 (0,58) e não foi preciso: o pipe FP64 já está a 82,6%. O kernel (49%) e o resto do ciclo (51%) pesam agora quase o mesmo. O gargalo seguinte são os 31,8 ms fora do kernel (cópias, Verlet em série no CPU e `fprintf`), que a v2 ataca com os dados residentes na GPU.
 
 ========================================
+
+v2 - Dados residentes na GPU e reduções na GPU
+
+Motivo: na v1 o ciclo tinha 62,8 ms, dos quais 31,8 ms (51%) fora do kernel. Cronometrada sem profiler (job 2380838, 20 corridas, ciclo de 59,0 ms), essa parte são 29,7 ms: 18,2 ms em cópias (6,5 H2D e 11,8 D2H), 6,9 ms no Verlet em série no CPU, 1,0 ms na soma do PE, 0,7 ms no `fprintf` e 2,9 ms no resto (lançamento, eventos, sincronização).
+
+Abordagem: r e v são copiados uma vez para a GPU, depois do `initialize`; as acelerações já nascem lá. O passo inteiro corre em 3 kernels: `verlet_parte1` (posições e meia velocidade), `forcas_paralelo_j` (igual ao da v1, K = 16) e `verlet_parte2` (resto da velocidade, paredes elásticas e somas). As paredes e o psum ficam na segunda parte, como na Fase 1, porque usam a velocidade já completa. PE, psum e Σv² reduzem-se com shuffle no warp, shared no bloco e 3 `atomicAdd` por bloco numa struct, zerada em cada passo com `cudaMemsetAsync`. Só essa struct (24 B) volta ao CPU em cada passo. Cada partícula é escrita por uma só thread. Blocos de 256 threads: 313 blocos nas forças e 20 em cada Verlet. Compilado com `nvcc -O3 -arch=sm_80 -DK_POR_PART=16`; a v1 continua disponível com `-DOFFLOAD_SO_FORCAS` (`make md_gpu SO_FORCAS=1`). Jobs: 2380839 (10 corridas, gnx522) e 2380840 (cronometragem sem profiler, 20 corridas, gnx504).
+
+Resultados:
+
+| Versão | Tempo do ciclo | Tempo de kernel | Fora do kernel | Speedup face à anterior | Speedup face à v0 | Speedup face à Fase 1 |
+|---|---|---|---|---|---|---|
+| v1 | 0,0628 s | 0,0310 s (49%, 154 µs por passo) | 31,8 ms | 3,36x | 3,36x | 2,75x |
+| v2 | 0,0383 s | 0,0312 s (82%, 155 µs por passo) | 7,0 ms | 1,64x | 5,52x | 4,51x |
+
+"Tempo de kernel" é só o kernel de forças, como nas versões anteriores; os dois Verlet contam em "fora do kernel". Intervalos (mín–máx) da v2: ciclo 37,3–41,6 ms, kernel 29,3–34,7 ms. Fora do ciclo: o arranque do contexto CUDA demora 0,303 s e o processo inteiro 0,544 s.
+
+Decomposição do que fica fora do kernel de forças, sem profiler (v1: job 2380838; v2: job 2380840):
+
+| Parcela | v1 | v2 |
+|---|---|---|
+| Cópias H2D | 6,5 ms | 0 (só antes do ciclo) |
+| Cópias D2H | 11,8 ms | 0,5 ms * |
+| Verlet, paredes e somas | 7,9 ms (CPU) | 2,3 ms (GPU) * |
+| `fprintf` | 0,7 ms | 0,6 ms |
+| Resto: lançamentos, memset, eventos, sincronização | 2,9 ms | 3,5 ms |
+| Total | 29,7 ms | 6,9 ms |
+
+\* Tempos de execução na GPU, tirados do nsys do job 2380839; o "resto" da v2 é o que falta para o total.
+
+A mesma decomposição no nsys (v1: job 2380833; v2: job 2380839; o profiler aumenta os tempos da API):
+
+| Medida no ciclo | v1 | v2 |
+|---|---|---|
+| Ciclo com o nsys | 77,5 ms | 49,3 ms |
+| API `cudaMemcpy` H2D | 8,6 ms | 0 |
+| API `cudaMemcpy` D2H, sem a espera pelos kernels | 18,8 ms | 3,2 ms |
+| Transferência na GPU, H2D / D2H | 3,1 / 3,1 ms | 0 / 0,5 ms |
+| API de lançamento, eventos e memset | 3,2 ms | 4,5 ms |
+| CPU fora da API | 9,7 ms | 2,0 ms |
+| GPU parada | 34,3 ms | 8,8 ms |
+| Cópias por passo | 7 | 1 |
+| Lançamentos por passo | 1 | 3 (+ 1 memset) |
+| Tempo médio entre o fim de um kernel e o início do seguinte | 201,3 µs | 16,1 µs |
+
+Contadores do kernel `forcas_paralelo_j` (ncu, 2 lançamentos, relógio fixo em 1095 MHz):
+
+| Métrica | Valor |
+|---|---|
+| FLOPs FP64 por par | 34 |
+| GFLOP/s FP64 | 4630 no ncu; 5477 na corrida normal (FLOPs do ncu ÷ tempo do cudaEvent), ou seja 66% do pico medido |
+| Compute SOL / Memory SOL | 79,9% / 24,3% |
+| Ocupação alcançada / teórica | 33,1% / 62,5% |
+| Registos por thread | 42 |
+| Waves por SM | 0,58 (313 blocos para 108 SMs) |
+| IPC por SM | 1,45 |
+| Pipe FP64 (SMs ativos) | 82,6% |
+| Hit rate L1 / L2 | 97,6% / 99,4% |
+| Intensidade aritmética (DRAM / L2) | 7085 / 59 FLOP/B |
+| Branches uniformes | 99,7% |
+| Stalls (por instrução emitida) | long scoreboard 4,11; math pipe throttle 3,86; wait 3,36 |
+| % do tempo de GPU em memcpy (nsys) | 1,3% |
+| Cópias / lançamentos por passo (nsys) | 1 / 3 |
+
+- O que está fora do kernel desce de 31,8 para 7,0 ms, 4,5x menos, e o kernel de forças fica igual (31,0 contra 31,2 ms), como se queria para isolar o efeito.
+- As cópias eram a maior parcela (18,2 ms): passam de 7 por passo para 1, de 24 B.
+- Os Verlet custam 5,2 e 5,3 µs por passo na GPU (medianas do nsys), contra 34 µs por passo no CPU.
+- Dentro do passo os kernels seguem-se com ~5,9 µs de intervalo. Entre passos o intervalo é de 36,5 µs, porque o CPU espera pelos escalares, faz o `fprintf` e só depois lança o passo seguinte.
+- Dos 7,0 ms que sobram, cerca de metade são custos fixos de lançamento e sincronização (3,5 ms).
+
+Validação: PASS. As médias são iguais à referência em todos os dígitos impressos. Nos 201 passos, T, KE e PE coincidem em todos os dígitos impressos e P difere no máximo 3,7e-6 Pa (job 2380839). A v1 compilada a partir do mesmo ficheiro dá as mesmas médias (job 2380840).
+
+Conclusão: a hipótese confirmou-se, no limite de cima. Previa ~5 a 7 ms fora do kernel e um ciclo de ~35 a 38 ms; mediu-se 7,0 ms e 38,3 ms. A diferença para a conta de 4 a 6 ms são a execução dos dois Verlet (2,3 ms) e a espera entre passos. O kernel de forças volta a ser a maior fatia (82%) e é o gargalo seguinte.
+
+Candidato para a versão seguinte: tirar do ciclo do kernel o teste `j == i`, que a v1 mediu no SASS em cada par. O número de operações FP64 por par não muda, por isso o limite é encher o pipe FP64, que está a 82,6%. Estimativa do ganho máximo: kernel de 31,2 para ~25,8 ms e ciclo de 38,3 para ~32,8 ms (1,17x). O ganho real deve ser menor, porque o pipe não chega aos 100%.
+
+========================================
+
+v3 - Divisão curta e menos um FP64 na força
+
+Motivo: na v2 o kernel de forças é 82% do ciclo (31,2 ms de 38,3 ms). O perfil por instrução (job 2380844) mostra que a divisão 1/r² gasta 11 das 38,6 instruções por par (28,5%) e 5 dos 22 FP64: `MUFU.RCP64H`, 5 DFMA de Newton e 5 instruções de teste e salto para um slow path que nunca é executado. A linha da divisão tem 19,6% das amostras de stall.
+
+Abordagem: duas alterações, só no `forcas_paralelo_j`:
+
+1. Divisão curta: `1.0 / r2` passa a `rcp.approx.ftz.f64` (PTX) seguida de um passo de Newton cúbico (3 DFMA). Medido à parte em 262 M de valores (job 2383198), o erro relativo máximo é 1,1e-16 e 0,03% dos resultados diferem de `1.0/x`.
+2. `s = 2·i6 − 1` em vez de `2·i2·i4 − 1`: o produto `i2·i4` já estava calculado no `i6`, por isso poupa 1 FP64 por par.
+
+Tudo o resto é igual à v2: K = 16, blocos de 256 threads, 313 blocos. Compilado com `nvcc -O3 -arch=sm_80 -DK_POR_PART=16`; a v2 continua disponível com `make md_gpu DIV_IEEE=1` e a versão só com a divisão curta com `make md_gpu S_I4=1`. Job 2383204 (gnx510), 20 corridas de cada variante, alternadas, com a v2 recompilada como controlo.
+
+Resultados (as três linhas são do mesmo job):
+
+| Versão | Tempo do ciclo | Tempo de kernel | Fora do kernel | Speedup face à anterior | Speedup face à v0 | Speedup face à Fase 1 |
+|---|---|---|---|---|---|---|
+| v2 (controlo) | 0,0365 s | 0,0303 s (83%, 151 µs por passo) | 6,2 ms | — | 5,78x | 4,73x |
+| só a divisão curta | 0,0344 s | 0,0274 s (80%, 136 µs por passo) | 7,0 ms | 1,06x | 6,14x | 5,03x |
+| v3 (divisão curta + s) | 0,0330 s | 0,0264 s (80%, 131 µs por passo) | 6,5 ms | 1,11x (face à v2) | 6,41x | 5,24x |
+
+Contribuição de cada alteração:
+
+| Alteração | FP64 por par | Instruções por par | Kernel (mín–máx) | Ganho no kernel |
+|---|---|---|---|---|
+| v2 (controlo) | 22 | 38,6 | 30,3 ms (29,2–31,7) | — |
+| + divisão curta | 20 | 33,4 | 27,4 ms (26,4–28,8) | 1,10x |
+| + `s = 2·i6 − 1` | 19 | 34,4 | 26,4 ms (25,7–28,3) | mais 1,04x, dentro do ruído (os intervalos cruzam-se) |
+
+Intervalos (mín–máx) do ciclo: 36,1–38,2 ms na v2, 32,8–36,1 ms só com a divisão curta e 32,7–34,9 ms na v3. A subida do tempo fora do kernel (6,2 → 7,0 ms, e 6,5 ms na v3) é variação entre corridas, porque esse código não mudou. Face aos 38,3 ms registados na v2 (job 2380839, outro nó) o speedup seria 1,16x, mas mistura a diferença entre nós. Fora do ciclo: o arranque do contexto CUDA demora 0,288 s; o tempo do processo inteiro não foi medido neste job.
+
+Contadores do kernel `forcas_paralelo_j` (ncu, 5 lançamentos, relógio fixo em 1095 MHz):
+
+| Métrica | Valor |
+|---|---|
+| FLOPs FP64 por par | 29 (v2: 34) |
+| GFLOP/s FP64 | 4520 no ncu; 5524 na corrida normal (FLOPs do ncu ÷ tempo do cudaEvent), ou seja 67% do pico medido |
+| Compute SOL / Memory SOL | 78,8% / 27,8% |
+| Ocupação alcançada / teórica | 33,9% / 75% |
+| Registos por thread | 40 |
+| Waves por SM | 0,48 (313 blocos para 108 SMs) |
+| IPC por SM | 1,47 |
+| Pipe FP64 (SMs ativos) | 81,3% |
+| Hit rate L1 / L2 | 97,6% / 98,9% |
+| Intensidade aritmética (DRAM / L2) | 6029 / 50 FLOP/B |
+| Branches uniformes | 99,5% |
+| Stalls (por instrução emitida) | long scoreboard 4,75; math pipe throttle 3,77; wait 2,84 |
+| % do tempo de GPU em memcpy (nsys) | 1,3% |
+| Cópias / lançamentos por passo (nsys) | 1 / 3 |
+
+- Por par, as instruções FP64 descem de 22 para 19 (14%) e o total de 38,6 para 34,4 (11%). No SASS cada divisão é `MUFU` + 3 DFMA, sem `CALL` nem slow path.
+- O kernel fica 1,15x mais rápido (30,3 → 26,4 ms), quase o mesmo que a redução de FP64 (22 ÷ 19 = 1,16).
+- O `s` tira 1 FP64 mas soma 1 instrução no total (33,4 → 34,4), porque o compilador carrega a constante 2,0 em cada par.
+- O pipe FP64 não enche mais (82,3% → 81,3%): o ganho vem de haver menos trabalho.
+
+Validação: PASS, com e sem o `s`. As médias são iguais à referência em todos os dígitos impressos. Nos 201 passos, T, KE e PE coincidem em todos os dígitos impressos e P difere no máximo 5,7e-6 Pa (job 2383204).
+
+Conclusão: a hipótese confirmou-se em parte. O kernel desceu 3,9 ms, perto dos 4,2 ms estimados com a eficiência atual. O ciclo ganhou 1,11x, contra 1,13x estimados com a eficiência atual e um teto de 1,27x, que exigia encher o pipe FP64. Tirar o salto do slow path não o encheu. O gargalo seguinte continua a ser o número de FP64 do kernel (80% do ciclo), que a v4 ataca com a 3.ª lei de Newton por tiles em shared: metade dos pares, com teto estimado de 1,6x.
+
+========================================

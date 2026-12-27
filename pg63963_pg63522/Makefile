@@ -22,7 +22,13 @@ NPART ?= 5000
 # 16 é o mais rápido na varredura (scripts/gpu/varre_k.sh, job 2380831)
 K_POR_PART ?= 16
 KERNEL_DEFS = $(if $(filter 1,$(K_POR_PART)),-DKERNEL_V0,-DK_POR_PART=$(K_POR_PART))
-GPU_DEFS = -DNPART=$(NPART) -DOFFLOAD_SO_FORCAS $(KERNEL_DEFS)
+# SO_FORCAS=1 compila a v1: só as forças na GPU, com cópias em todos os passos
+# DIV_IEEE=1 compila a v2: divisão 1.0/r2 completa e s = 2*i2*i4 - 1
+# S_I4=1 compila só a primeira parte da v3: divisão curta, mas ainda com s = 2*i2*i4 - 1
+SO_FORCAS ?=
+DIV_IEEE ?=
+S_I4 ?=
+GPU_DEFS = -DNPART=$(NPART) $(if $(SO_FORCAS),-DOFFLOAD_SO_FORCAS) $(if $(SO_FORCAS)$(DIV_IEEE),-DDIV_IEEE) $(if $(SO_FORCAS)$(DIV_IEEE)$(S_I4),-DS_I4) $(KERNEL_DEFS)
 
 .DEFAULT_GOAL = all
 .PHONY: all clean cleanBenchmarks run runTest runRecord svecheck runSVECheck
