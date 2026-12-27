@@ -42,7 +42,8 @@ echo "nruns:     $NRUNS"
 } | tee "$OUT/info.txt"
 
 # ---------------- COMPILAR ----------------
-make -s "$EXE" > "$OUT/build.txt" 2>&1 || { echo "ERRO na compilação"; cat "$OUT/build.txt"; exit 1; }
+# -B: compila sempre neste nó, mesmo que já exista um executável feito noutro sítio
+make -B -s "$EXE" > "$OUT/build.txt" 2>&1 || { echo "ERRO na compilação"; cat "$OUT/build.txt"; exit 1; }
 
 # ---------------- CORRER ----------------
 # 1 corrida de aquecimento (descartada): contexto CUDA, caches do driver

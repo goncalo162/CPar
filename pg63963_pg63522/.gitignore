@@ -11,3 +11,5 @@ perf.data.old
 plots/
 md
 .env
+md_gpu
+gpu_*/

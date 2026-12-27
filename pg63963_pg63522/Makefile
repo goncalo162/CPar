@@ -13,8 +13,19 @@ PERF_EVENTS = task-clock,cycles,instructions,br_pred,br_mis_pred,L1-dcache-loads
 
 BUS_EVENTS = bus_read_total_mem,bus_write_total_mem
 
-.DEFAULT_GOAL = md
-.PHONY: clean cleanBenchmarks run runTest runRecord svecheck runSVECheck
+# ---- GPU (Fase 2) ----
+NVCC = nvcc
+NVFLAGS = -O3 -arch=sm_80
+# nº de partículas (make -B md_gpu NPART=... para mudar) e variante a compilar
+NPART ?= 5000
+# threads por partícula no forcas_paralelo_j (divide 32); K_POR_PART=1 compila o kernel da v0
+# 16 é o mais rápido na varredura (scripts/gpu/varre_k.sh, job 2380831)
+K_POR_PART ?= 16
+KERNEL_DEFS = $(if $(filter 1,$(K_POR_PART)),-DKERNEL_V0,-DK_POR_PART=$(K_POR_PART))
+GPU_DEFS = -DNPART=$(NPART) -DOFFLOAD_SO_FORCAS $(KERNEL_DEFS)
+
+.DEFAULT_GOAL = all
+.PHONY: all clean cleanBenchmarks run runTest runRecord svecheck runSVECheck
 
 OBJS = MD.o newton.o
 
@@ -23,12 +34,29 @@ md: $(SRC)MD.cpp $(SRC)newton.c $(SRC)md.h
 	$(CC) $(CFLAGS) $(KERNEL_FLAGS) -c $(SRC)newton.c -o newton.o
 	$(CC) $(CFLAGS) $(OBJS) -lm $(LDFLAGS) -o md
 
+# O md só compila nos nós ARM (A64FX) e o md_gpu nos x86 com nvcc (ml CUDA/11.8.0):
+# o make gera o que a máquina atual suporta e avisa do que ficou por gerar.
+ifeq ($(shell uname -m),aarch64)
+all: md
+	@echo "AVISO: md_gpu não gerado (precisa de um nó x86 com 'ml CUDA/11.8.0')"
+else
+all: md_gpu
+	@echo "AVISO: md não gerado (precisa de um nó ARM A64FX)"
+endif
+
+md_gpu: src_gpu/MD.cu
+	$(NVCC) $(NVFLAGS) $(GPU_DEFS) src_gpu/MD.cu -o md_gpu
+
+# Submete a partir do login node; é o job que compila o md_gpu, no nó GPU
+run:
+	sbatch scripts/gpu/job_gpu.sh
+
 # Auto-teste dos kernels SVE contra a versão escalar (diagnóstico de NaN)
 svecheck: $(SRC)MD.cpp
 	$(CC) $(CFLAGS) -DMD_SVE_CHECK $(SRC)MD.cpp -lm $(LDFLAGS) -o md_check
 
 clean:
-	rm -f ./md $(OBJS) \
+	rm -f ./md ./md_gpu $(OBJS) \
 	    cp_average.txt \
 	    0_average.txt \
 	    cp_output.txt \

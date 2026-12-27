@@ -7,9 +7,10 @@ set -euo pipefail
 #
 # Uso (na raiz do projeto):
 #   scripts/gpu/run_gpu.sh              # submete e traz os resultados
-#   scripts/gpu/run_gpu.sh --u          # envia antes src_gpu/, Makefile e scripts
+#   scripts/gpu/run_gpu.sh --u          # envia antes src_gpu/, Makefile, inputdata.txt e scripts
 #   NRUNS=5 scripts/gpu/run_gpu.sh      # nº de runs (por defeito 10)
 #   METRICAS=all scripts/gpu/run_gpu.sh # + nsys e ncu  (METRICAS="all --picos" para os picos)
+#   JOB_SCRIPT=scripts/gpu/varre_k.sh scripts/gpu/run_gpu.sh --u   # outro job (varredura de K)
 #   scripts/gpu/run_gpu.sh --get 12345  # só traz os resultados de um job já feito
 #
 # Resultados: resultados_gpu/gpu_<JOBID>/  (no Mac)
@@ -42,7 +43,7 @@ ensure_connection() {
 }
 cd "$ROOT"
 
-JOB_SCRIPT="scripts/gpu/job_gpu.sh"
+JOB_SCRIPT="${JOB_SCRIPT:-scripts/gpu/job_gpu.sh}"
 LOCAL_DIR="resultados_gpu"
 POLL_INTERVAL=15
 NRUNS="${NRUNS:-10}"
@@ -64,7 +65,7 @@ if [[ -n "$GET" ]]; then traz "$GET"; exit 0; fi
 # ---- 0. update opcional (reaproveita o upload_files.sh) ----
 if (( UPDATE )); then
     echo "== A enviar os ficheiros da GPU (--u) =="
-    FILES=("Makefile" "$JOB_SCRIPT")
+    FILES=("Makefile" "inputdata.txt" "$JOB_SCRIPT")
     while IFS= read -r f; do FILES+=("$f"); done < <(cd "$ROOT" && ls src_gpu/* 2>/dev/null)
     [ -f scripts/gpu/getMetricas.sh ] && FILES+=("scripts/gpu/getMetricas.sh")
     bash "$ROOT/scripts/upload_files.sh" "${FILES[@]}"

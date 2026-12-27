@@ -39,9 +39,12 @@ if (( NSYS )); then
     sec "nsys (timeline: kernels, memcpy, API)"
     if command -v nsys >/dev/null; then
         nsys profile -f true -o "$OUT/nsys" --trace=cuda --stats=false ./"$EXE" < "$INPUT" > /dev/null 2> "$OUT/nsys_log.txt"
-        nsys stats -q -f csv -r cuda_gpu_kern_sum,cuda_gpu_mem_time_sum,cuda_gpu_mem_size_sum,cuda_api_sum \
+        # o nsys 2022.4 (CUDA 11.8) usa nomes de relatórios sem "_"
+        REPORTS=cuda_gpu_kern_sum,cuda_gpu_mem_time_sum,cuda_gpu_mem_size_sum,cuda_api_sum
+        nsys stats --help-reports 2>&1 | grep -q cuda_gpu_kern_sum || REPORTS=gpukernsum,gpumemtimesum,gpumemsizesum,cudaapisum
+        nsys stats -q -f csv -r "$REPORTS" \
              -o "$OUT/nsys" "$OUT/nsys.nsys-rep" >> "$OUT/nsys_log.txt" 2>&1
-        for f in "$OUT"/nsys_cuda_*.csv; do echo "-- $(basename "$f")"; head -8 "$f" | cut -c1-160; done
+        for f in "$OUT"/nsys_*.csv; do echo "-- $(basename "$f")"; head -8 "$f" | cut -c1-160; done
     else
         echo "AVISO: nsys não encontrado (ml spider Nsight ?)"
     fi
