@@ -25,7 +25,7 @@ mkdir -p "$OUT/src_gpu"; cp Makefile "$OUT/"; cp src_gpu/MD.cu "$OUT/src_gpu/"; 
   nvidia-smi --query-gpu=clocks.max.sm,power.limit,clocks.applications.graphics --format=csv; md5sum src_gpu/MD.cu; } | tee info.txt
 
 for K in 1 4 16 32; do
-    make -B -s md_gpu SO_FORCAS=1 K_POR_PART=$K && mv md_gpu md_k$K || exit 1
+    make -B -s md_gpu SO_FORCAS=1 TEMPOS_KERNEL=1 K_POR_PART=$K && mv md_gpu md_k$K || exit 1
     cuobjdump -sass md_k$K > sass_k$K.txt
 done
 

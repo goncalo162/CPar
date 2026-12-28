@@ -28,7 +28,14 @@ KERNEL_DEFS = $(if $(filter 1,$(K_POR_PART)),-DKERNEL_V0,-DK_POR_PART=$(K_POR_PA
 SO_FORCAS ?=
 DIV_IEEE ?=
 S_I4 ?=
-GPU_DEFS = -DNPART=$(NPART) $(if $(SO_FORCAS),-DOFFLOAD_SO_FORCAS) $(if $(SO_FORCAS)$(DIV_IEEE),-DDIV_IEEE) $(if $(SO_FORCAS)$(DIV_IEEE)$(S_I4),-DS_I4) $(KERNEL_DEFS)
+# TILE=0 compila a v3; TILE=128 ou 256: forcas_tiles (v4 e v5). As opções das versões antigas desligam-no
+TILE ?= 128
+TILE_DEF = -DTILE=$(if $(SO_FORCAS)$(DIV_IEEE)$(S_I4)$(filter 1,$(K_POR_PART)),0,$(TILE))
+# PASSO_V4=1 compila a v4: passo com 3 kernels, sem sobrepor as forças ao fprintf
+# TEMPOS_KERNEL=1 mede o kernel de forças com cudaEvents (tempo_kernel_forcas_s); atrasa o ciclo
+PASSO_V4 ?=
+TEMPOS_KERNEL ?=
+GPU_DEFS = -DNPART=$(NPART) $(if $(SO_FORCAS),-DOFFLOAD_SO_FORCAS) $(if $(SO_FORCAS)$(DIV_IEEE),-DDIV_IEEE) $(if $(SO_FORCAS)$(DIV_IEEE)$(S_I4),-DS_I4) $(TILE_DEF) $(if $(PASSO_V4),-DPASSO_V4) $(if $(TEMPOS_KERNEL),-DTEMPOS_KERNEL) $(KERNEL_DEFS)
 
 .DEFAULT_GOAL = all
 .PHONY: all clean cleanBenchmarks run runTest runRecord svecheck runSVECheck

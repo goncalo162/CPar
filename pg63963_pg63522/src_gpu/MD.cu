@@ -2,8 +2,13 @@
     MD.cu - dinâmica molecular de Lennard-Jones, versão CUDA (Fase 2).
     Parte do src/MD.cpp + src/newton.c finais da Fase 1, sem o OpenMP.
 
-    Por omissão (v2) os dados vivem na GPU: r e v são copiados uma vez e o passo de tempo
-    corre todo em kernels; em cada passo só voltam ao CPU os escalares para o fprintf.
+    Por omissão os dados vivem na GPU (desde a v2): r e v são copiados uma vez e o passo de
+    tempo corre todo em kernels; em cada passo só voltam ao CPU os escalares para o fprintf.
+    As forças do passo seguinte correm na GPU enquanto o CPU faz esse fprintf (v5).
+
+    PASSO_V4: passo com 3 kernels e sem essa sobreposição (v2 a v4).
+    TEMPOS_KERNEL: mede o kernel de forças com cudaEvents. Atrasa o ciclo, por isso o
+    tempo do ciclo mede-se sem esta opção.
 
     OFFLOAD_SO_FORCAS (v0 e v1): só o cálculo das forças corre na GPU. Em cada passo as
     posições vão para o device e as acelerações e energias voltam; o VelocityVerlet é
@@ -32,6 +37,23 @@
 #define K_POR_PART 1
 #elif !defined(K_POR_PART)
 #define K_POR_PART 16
+#endif
+/* TILE > 0: forcas_tiles (3.ª lei de Newton, tiles de TILE x TILE). TILE = 0: kernels v0 a v3. */
+#ifndef TILE
+#define TILE 0
+#endif
+#if TILE > 0
+#ifdef OFFLOAD_SO_FORCAS
+#error "forcas_tiles precisa dos dados residentes na GPU (sem OFFLOAD_SO_FORCAS)"
+#endif
+static_assert(TILE % 32 == 0 && (TILE & (TILE - 1)) == 0, "TILE tem de ser potência de 2, >= 32");
+#define WARPS_TILE (TILE / 32)
+/* shared por bloco: posições do grupo J + uma cópia das forças em J por warp */
+#define SHARED_TILE ((3 + 3 * WARPS_TILE) * TILE * sizeof(double))
+#endif
+/* v5: só com forcas_tiles, que precisa das acelerações a zero */
+#if TILE > 0 && !defined(PASSO_V4)
+#define PASSO_V5
 #endif
 static_assert(K_POR_PART > 0 && 32 % K_POR_PART == 0, "K_POR_PART tem de dividir 32 (1 warp)");
 
@@ -83,9 +105,28 @@ struct Escalares
 static Escalares *d_soma;
 #endif
 
-/* cudaEvents e tempo acumulado do kernel de forças */
-static cudaEvent_t ev_ciclo0, ev_ciclo1, ev_forcas0, ev_forcas1;
+#ifdef PASSO_V5
+static Escalares *h_soma;       /* pinned: a cópia assíncrona precisa disso */
+static cudaEvent_t ev_copiado;  /* a cópia dos escalares do passo acabou */
+static bool ultimo_passo = false;
+#endif
+
+static cudaEvent_t ev_ciclo0, ev_ciclo1;
+#ifdef TEMPOS_KERNEL
+/* cudaEvents e tempo acumulado do kernel de forças. Dois pares, usados à vez: na v5 as
+   forças do passo seguinte são lançadas antes de se ler o tempo das do passo atual. */
+static cudaEvent_t ev_forcas[2][2];
+static int par_forcas = 0; /* par do último lançamento */
 static double t_forcas_ms = 0.0;
+
+/* O kernel desse par já tem de ter acabado */
+static void soma_tempo_forcas(int par)
+{
+    float ms;
+    CK(cudaEventElapsedTime(&ms, ev_forcas[par][0], ev_forcas[par][1]));
+    t_forcas_ms += ms;
+}
+#endif
 
 char atype[10];
 
@@ -223,6 +264,102 @@ __global__ void forcas_paralelo_j(int n,
 }
 #endif
 
+#if TILE > 0
+/* 3.ª lei de Newton por tiles: as partículas dividem-se em grupos de TILE e cada bloco trata
+   um par de grupos (I, J) com I <= J. A thread t fica com a partícula t do grupo I, soma +f
+   em registos e -f em shared, na partícula do grupo J.
+
+   Porque não há data races:
+   - cada warp soma as forças em J na sua própria cópia, por isso 2 warps nunca escrevem na
+     mesma posição;
+   - dentro do warp, no passo s a lane l usa j = (l + s) % TILE: 32 lanes, 32 valores de j
+     diferentes. O __syncwarp() no fim de cada passo garante que a escrita de uma lane está
+     feita antes de outra lane pegar no mesmo j no passo seguinte;
+   - as cópias só se juntam depois do __syncthreads(), e aí a thread t só mexe na coluna t;
+   - entre blocos (o mesmo grupo aparece em vários tiles) as somas globais são atómicas. */
+__global__ void forcas_tiles(int n,
+                             const double *__restrict__ x, const double *__restrict__ y,
+                             const double *__restrict__ z,
+                             double *fx, double *fy, double *fz, double *pe)
+{
+    extern __shared__ double sh[];
+    double *const xj = sh, *const yj = sh + TILE, *const zj = sh + 2 * TILE;
+    double *const copias = sh + 3 * TILE; /* [warp][componente][j] */
+
+    const int t = threadIdx.x, lane = t % 32;
+    double *const gx = copias + 3 * TILE * (t / 32), *const gy = gx + TILE, *const gz = gy + TILE;
+
+    /* blockIdx.x -> (I, J): o triângulo I <= J dobrado num retângulo com nt|1 colunas */
+    const int nt = (n + TILE - 1) / TILE;
+    const int colunas = nt | 1, d = colunas - nt;
+    const int lin = blockIdx.x / colunas, col = blockIdx.x % colunas;
+    const int I = (col >= lin + d) ? lin : nt - lin - d;
+    const int J = (col >= lin + d) ? col - d : nt - 1 - col;
+
+    const int i = I * TILE + t, gj = J * TILE + t;
+    const bool tem_i = i < n, tem_j = gj < n; /* o último grupo pode não estar cheio */
+
+    xj[t] = tem_j ? x[gj] : 0.0;
+    yj[t] = tem_j ? y[gj] : 0.0;
+    zj[t] = tem_j ? z[gj] : 0.0;
+    for (int k = 0; k < 3 * WARPS_TILE; k++)
+        copias[k * TILE + t] = 0.0;
+    __syncthreads();
+
+    const double xi = tem_i ? x[i] : 0.0, yi = tem_i ? y[i] : 0.0, zi = tem_i ? z[i] : 0.0;
+    double sx = 0.0, sy = 0.0, sz = 0.0, su = 0.0;
+
+    /* j válidos: na diagonal só j > i, para contar cada par uma vez */
+    const int jmin = (I == J) ? t + 1 : 0;
+    const int jmax = !tem_i ? 0 : min(TILE, n - J * TILE);
+
+    for (int s = 0; s < TILE; s++)
+    {
+        const int j = (lane + s) & (TILE - 1);
+        if (j >= jmin && j < jmax)
+        {
+            const double dx = xi - xj[j], dy = yi - yj[j], dz = zi - zj[j];
+            const double r2 = dx * dx + dy * dy + dz * dz;
+
+            const double i2 = inverso(r2);
+            const double i4 = i2 * i2, i6 = i4 * i2, i8 = i4 * i4;
+            const double f = i8 * (2.0 * i6 - 1.0);
+
+            sx += dx * f;
+            sy += dy * f;
+            sz += dz * f;
+            su += i6 * (i6 - 1.0);
+
+            gx[j] -= dx * f;
+            gy[j] -= dy * f;
+            gz[j] -= dz * f;
+        }
+        __syncwarp();
+    }
+    __syncthreads();
+
+    /* junta as cópias dos warps, em árvore, na cópia 0 (cada thread na sua coluna) */
+    for (int passo = 1; passo < WARPS_TILE; passo *= 2)
+        for (int w = 0; w + passo < WARPS_TILE; w += 2 * passo)
+            for (int c = 0; c < 3; c++)
+                copias[(3 * w + c) * TILE + t] += copias[(3 * (w + passo) + c) * TILE + t];
+
+    if (tem_j)
+    {
+        atomicAdd(&fx[gj], 24.0 * copias[t]);
+        atomicAdd(&fy[gj], 24.0 * copias[TILE + t]);
+        atomicAdd(&fz[gj], 24.0 * copias[2 * TILE + t]);
+    }
+    if (tem_i)
+    {
+        atomicAdd(&fx[i], 24.0 * sx);
+        atomicAdd(&fy[i], 24.0 * sy);
+        atomicAdd(&fz[i], 24.0 * sz);
+        atomicAdd(&pe[i], su); /* cada par conta uma só vez */
+    }
+}
+#endif
+
 #ifndef OFFLOAD_SO_FORCAS
 /* Primeira metade do passo: posições + primeira metade das velocidades. */
 __global__ void verlet_parte1(int n, double dt, double half_dt, double half_dt2,
@@ -263,38 +400,11 @@ __device__ __forceinline__ double soma_warp(double v)
     return v;
 }
 
-/* Segunda metade: resto das velocidades, paredes elásticas e somas (PE, psum, v^2).
-   Cada thread só escreve a velocidade da sua partícula. As somas juntam-se no warp
-   (shuffle), depois no bloco (shared) e só então na struct global, com 3 atómicos por bloco. */
-__global__ void verlet_parte2(int n, double half_dt, double lado, double dois_m_dt,
-                              const double *__restrict__ x, const double *__restrict__ y,
-                              const double *__restrict__ z,
-                              double *__restrict__ vx, double *__restrict__ vy, double *__restrict__ vz,
-                              const double *__restrict__ ax, const double *__restrict__ ay,
-                              const double *__restrict__ az,
-                              const double *__restrict__ pe_i, Escalares *soma)
+/* Junta as somas de um bloco: no warp (shuffle), depois no bloco (shared) e só então na
+   struct global, com 3 atómicos por bloco. Chamada por todas as threads do bloco. */
+__device__ __forceinline__ void reduz_bloco(double pe, double ps, double v2, Escalares *soma)
 {
     __shared__ double parcial[3][BLOCO / 32];
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    double pe = 0.0, ps = 0.0, v2 = 0.0;
-
-    /* i >= n: segue com zeros, porque o shuffle e a barreira precisam de todas as threads */
-    if (i < n)
-    {
-        double ux = vx[i] + ax[i] * half_dt;
-        double uy = vy[i] + ay[i] * half_dt;
-        double uz = vz[i] + az[i] * half_dt;
-
-        ps += parede(x[i], &ux, lado, dois_m_dt);
-        ps += parede(y[i], &uy, lado, dois_m_dt);
-        ps += parede(z[i], &uz, lado, dois_m_dt);
-
-        vx[i] = ux;
-        vy[i] = uy;
-        vz[i] = uz;
-        v2 = ux * ux + uy * uy + uz * uz;
-        pe = pe_i[i];
-    }
 
     pe = soma_warp(pe);
     ps = soma_warp(ps);
@@ -322,6 +432,93 @@ __global__ void verlet_parte2(int n, double half_dt, double lado, double dois_m_
         atomicAdd(&soma->v2, v2);
     }
 }
+
+/* Segunda metade: resto das velocidades, paredes elásticas e somas (PE, psum, v^2).
+   Cada thread só escreve a velocidade da sua partícula. */
+__global__ void verlet_parte2(int n, double half_dt, double lado, double dois_m_dt,
+                              const double *__restrict__ x, const double *__restrict__ y,
+                              const double *__restrict__ z,
+                              double *__restrict__ vx, double *__restrict__ vy, double *__restrict__ vz,
+                              const double *__restrict__ ax, const double *__restrict__ ay,
+                              const double *__restrict__ az,
+                              const double *__restrict__ pe_i, Escalares *soma)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    double pe = 0.0, ps = 0.0, v2 = 0.0;
+
+    /* i >= n: segue com zeros, porque o shuffle e a barreira precisam de todas as threads */
+    if (i < n)
+    {
+        double ux = vx[i] + ax[i] * half_dt;
+        double uy = vy[i] + ay[i] * half_dt;
+        double uz = vz[i] + az[i] * half_dt;
+
+        ps += parede(x[i], &ux, lado, dois_m_dt);
+        ps += parede(y[i], &uy, lado, dois_m_dt);
+        ps += parede(z[i], &uz, lado, dois_m_dt);
+
+        vx[i] = ux;
+        vy[i] = uy;
+        vz[i] = uz;
+        v2 = ux * ux + uy * uy + uz * uz;
+        pe = pe_i[i];
+    }
+
+    reduz_bloco(pe, ps, v2, soma);
+}
+
+#ifdef PASSO_V5
+/* Segunda metade deste passo e, se houver outro (seguinte), a primeira metade do próximo:
+   posições, meia velocidade e acelerações a zero, prontas para os atómicos do forcas_tiles.
+   Cada thread só mexe na sua partícula; as somas são as do passo atual. */
+__global__ void verlet_junto(int n, bool seguinte, double dt, double half_dt, double half_dt2,
+                             double lado, double dois_m_dt,
+                             double *__restrict__ x, double *__restrict__ y, double *__restrict__ z,
+                             double *__restrict__ vx, double *__restrict__ vy, double *__restrict__ vz,
+                             double *__restrict__ ax, double *__restrict__ ay, double *__restrict__ az,
+                             double *__restrict__ pe_i, Escalares *soma)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    double pe = 0.0, ps = 0.0, v2 = 0.0;
+
+    if (i < n)
+    {
+        const double axi = ax[i], ayi = ay[i], azi = az[i];
+        double xi = x[i], yi = y[i], zi = z[i];
+        double ux = vx[i] + axi * half_dt;
+        double uy = vy[i] + ayi * half_dt;
+        double uz = vz[i] + azi * half_dt;
+
+        ps += parede(xi, &ux, lado, dois_m_dt);
+        ps += parede(yi, &uy, lado, dois_m_dt);
+        ps += parede(zi, &uz, lado, dois_m_dt);
+
+        v2 = ux * ux + uy * uy + uz * uz;
+        pe = pe_i[i];
+
+        if (seguinte)
+        {
+            xi += ux * dt + axi * half_dt2;
+            yi += uy * dt + ayi * half_dt2;
+            zi += uz * dt + azi * half_dt2;
+            x[i] = xi;
+            y[i] = yi;
+            z[i] = zi;
+
+            ux += axi * half_dt;
+            uy += ayi * half_dt;
+            uz += azi * half_dt;
+
+            ax[i] = ay[i] = az[i] = pe_i[i] = 0.0;
+        }
+        vx[i] = ux;
+        vy[i] = uy;
+        vz[i] = uz;
+    }
+
+    reduz_bloco(pe, ps, v2, soma);
+}
+#endif
 #endif
 
 static double agora(void)
@@ -465,7 +662,9 @@ int main(void)
     copiar_para_gpu();
 #endif
     computeAccelerations();
+#if defined(TEMPOS_KERNEL) && defined(OFFLOAD_SO_FORCAS)
     t_forcas_ms = 0.0; /* tempo_kernel_forcas_s só conta os lançamentos do ciclo */
+#endif
 
     fprintf(tfp, "%d\n", N);
     Pavg = 0.0;
@@ -487,6 +686,9 @@ int main(void)
             fflush(stdout);
         }
 
+#ifdef PASSO_V5
+        ultimo_passo = (i == NumTime);
+#endif
         Press = VelocityVerlet(dt, i + 1, tfp) * PressFac;
         mvs = MeanSquaredVelocity();
         KE = Kinetic();
@@ -540,7 +742,9 @@ int main(void)
     fflush(stdout);
     fprintf(stderr, "tempo_contexto_s=%.6f\n", tempo_contexto);
     fprintf(stderr, "tempo_ciclo_s=%.6f\n", ciclo_ms * 1e-3);
+#ifdef TEMPOS_KERNEL
     fprintf(stderr, "tempo_kernel_forcas_s=%.6f\n", t_forcas_ms * 1e-3);
+#endif
     return EXIT_SUCCESS;
 }
 
@@ -558,12 +762,26 @@ static double *aloca_host(void)
 void alocar(void)
 {
     double **host[] = {&rx, &ry, &rz, &vx, &vy, &vz, &ax, &ay, &az, &pe_i};
+#if TILE == 0
     double **device[] = {&d_rx, &d_ry, &d_rz, &d_ax, &d_ay, &d_az, &d_pe_i};
+#endif
 
     for (double **p : host)
         *p = aloca_host();
+#if TILE > 0
+    /* acelerações e pe_i seguidos: zeram-se com um só memset por passo */
+    CK(cudaMalloc(&d_ax, 4 * N * sizeof(double)));
+    d_ay = d_ax + N;
+    d_az = d_ax + 2 * N;
+    d_pe_i = d_ax + 3 * N;
+    for (double **p : {&d_rx, &d_ry, &d_rz})
+        CK(cudaMalloc(p, N * sizeof(double)));
+    /* acima dos 48 KiB por omissão (TILE = 256) é preciso pedir */
+    CK(cudaFuncSetAttribute(forcas_tiles, cudaFuncAttributeMaxDynamicSharedMemorySize, SHARED_TILE));
+#else
     for (double **p : device)
         CK(cudaMalloc(p, N * sizeof(double)));
+#endif
 
 #ifndef OFFLOAD_SO_FORCAS
     CK(cudaMalloc(&d_vx, N * sizeof(double)));
@@ -574,14 +792,25 @@ void alocar(void)
 
     CK(cudaEventCreate(&ev_ciclo0));
     CK(cudaEventCreate(&ev_ciclo1));
-    CK(cudaEventCreate(&ev_forcas0));
-    CK(cudaEventCreate(&ev_forcas1));
+#ifdef TEMPOS_KERNEL
+    for (auto &par : ev_forcas)
+        for (cudaEvent_t &e : par)
+            CK(cudaEventCreate(&e));
+#endif
+#ifdef PASSO_V5
+    CK(cudaMallocHost(&h_soma, sizeof(Escalares)));
+    CK(cudaEventCreateWithFlags(&ev_copiado, cudaEventDisableTiming));
+#endif
 }
 
 void libertar(void)
 {
     double *host[] = {rx, ry, rz, vx, vy, vz, ax, ay, az, pe_i};
+#if TILE > 0
+    double *device[] = {d_rx, d_ry, d_rz, d_ax}; /* d_ax inclui d_ay, d_az e d_pe_i */
+#else
     double *device[] = {d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i};
+#endif
 
     for (double *p : host)
         free(p);
@@ -597,8 +826,15 @@ void libertar(void)
 
     CK(cudaEventDestroy(ev_ciclo0));
     CK(cudaEventDestroy(ev_ciclo1));
-    CK(cudaEventDestroy(ev_forcas0));
-    CK(cudaEventDestroy(ev_forcas1));
+#ifdef TEMPOS_KERNEL
+    for (auto &par : ev_forcas)
+        for (cudaEvent_t &e : par)
+            CK(cudaEventDestroy(e));
+#endif
+#ifdef PASSO_V5
+    CK(cudaFreeHost(h_soma));
+    CK(cudaEventDestroy(ev_copiado));
+#endif
 }
 
 #ifndef OFFLOAD_SO_FORCAS
@@ -617,7 +853,34 @@ void copiar_para_gpu(void)
 }
 #endif
 
-/* Acelerações e energia potencial das posições atuais. Na v2 só lança o kernel. */
+/* Lança o kernel de forças. O forcas_tiles soma com atómicos: d_ax (que inclui d_ay, d_az e
+   d_pe_i) já tem de estar a zero. */
+static void lanca_forcas(void)
+{
+#if TILE > 0
+    const int grupos = (N + TILE - 1) / TILE;
+    const int blocos = grupos * (grupos + 1) / 2;
+#else
+    const int blocos = (N * K_POR_PART + BLOCO - 1) / BLOCO;
+#endif
+#ifdef TEMPOS_KERNEL
+    par_forcas ^= 1;
+    CK(cudaEventRecord(ev_forcas[par_forcas][0]));
+#endif
+#if TILE > 0
+    forcas_tiles<<<blocos, TILE, SHARED_TILE>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
+#elif defined(KERNEL_V0)
+    forcas_ingenuo<<<blocos, BLOCO>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
+#else
+    forcas_paralelo_j<<<blocos, BLOCO>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
+#endif
+    CK(cudaGetLastError());
+#ifdef TEMPOS_KERNEL
+    CK(cudaEventRecord(ev_forcas[par_forcas][1]));
+#endif
+}
+
+/* Acelerações e energia potencial das posições atuais. Desde a v2 só lança o kernel. */
 void computeAccelerations(void)
 {
 #ifdef OFFLOAD_SO_FORCAS
@@ -628,15 +891,10 @@ void computeAccelerations(void)
     CK(cudaMemcpy(d_rz, rz, bytes, cudaMemcpyHostToDevice));
 #endif
 
-    const int blocos = (N * K_POR_PART + BLOCO - 1) / BLOCO;
-    CK(cudaEventRecord(ev_forcas0));
-#ifdef KERNEL_V0
-    forcas_ingenuo<<<blocos, BLOCO>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
-#else
-    forcas_paralelo_j<<<blocos, BLOCO>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
+#if TILE > 0
+    CK(cudaMemsetAsync(d_ax, 0, 4 * N * sizeof(double)));
 #endif
-    CK(cudaGetLastError());
-    CK(cudaEventRecord(ev_forcas1));
+    lanca_forcas();
 
 #ifdef OFFLOAD_SO_FORCAS
     CK(cudaMemcpy(ax, d_ax, bytes, cudaMemcpyDeviceToHost)); /* espera pelo kernel */
@@ -651,10 +909,10 @@ void computeAccelerations(void)
        Aqui cada par conta 2 vezes, daí o 1/2. */
     PE_atual = 8.0 * epsilon * 0.5 * pot;
 
-    float ms;
-    CK(cudaEventSynchronize(ev_forcas1));
-    CK(cudaEventElapsedTime(&ms, ev_forcas0, ev_forcas1));
-    t_forcas_ms += ms;
+#ifdef TEMPOS_KERNEL
+    CK(cudaEventSynchronize(ev_forcas[par_forcas][1]));
+    soma_tempo_forcas(par_forcas);
+#endif
 #endif
 }
 
@@ -769,6 +1027,54 @@ double VelocityVerlet(double dt, int iter, FILE *fp)
     V2_atual = v2sum;
     return psum / (6.0 * L * L);
 }
+#elif defined(PASSO_V5)
+/* Passo inteiro na GPU, com 2 kernels, e as forças do passo seguinte sobrepostas ao fprintf.
+   À entrada, a stream já tem (ou já acabou) as forças deste passo, exceto no primeiro.
+
+   Porque não há corrida entre o CPU e a GPU:
+   - o CPU só lê h_soma depois do cudaEventSynchronize(ev_copiado), ou seja, com a cópia feita;
+   - a GPU só volta a escrever em h_soma na cópia do passo seguinte, que só é lançada na
+     próxima chamada, já depois do fprintf. O forcas_tiles não toca em h_soma nem em d_soma;
+   - na GPU tudo corre na mesma stream, pela ordem de lançamento. */
+double VelocityVerlet(double dt, int iter, FILE *fp)
+{
+    (void)fp;
+
+    const double half_dt = 0.5 * dt;
+    const double half_dt2 = 0.5 * dt * dt;
+    const int blocos = (N + BLOCO - 1) / BLOCO;
+
+    if (iter == 1) /* nos outros passos já foi feito pelo anterior */
+    {
+        verlet_parte1<<<blocos, BLOCO>>>(N, dt, half_dt, half_dt2, d_rx, d_ry, d_rz,
+                                         d_vx, d_vy, d_vz, d_ax, d_ay, d_az);
+        CK(cudaGetLastError());
+        computeAccelerations();
+    }
+#ifdef TEMPOS_KERNEL
+    const int par_atual = par_forcas;
+#endif
+
+    CK(cudaMemsetAsync(d_soma, 0, sizeof(Escalares)));
+    verlet_junto<<<blocos, BLOCO>>>(N, !ultimo_passo, dt, half_dt, half_dt2, L, 2.0 * m / dt,
+                                    d_rx, d_ry, d_rz, d_vx, d_vy, d_vz, d_ax, d_ay, d_az,
+                                    d_pe_i, d_soma);
+    CK(cudaGetLastError());
+    CK(cudaMemcpyAsync(h_soma, d_soma, sizeof(Escalares), cudaMemcpyDeviceToHost));
+    CK(cudaEventRecord(ev_copiado));
+
+    if (!ultimo_passo)
+        lanca_forcas(); /* passo seguinte: corre enquanto o CPU trata deste */
+
+    CK(cudaEventSynchronize(ev_copiado));
+#ifdef TEMPOS_KERNEL
+    soma_tempo_forcas(par_atual); /* já acabou: a cópia vem depois dele na stream */
+#endif
+
+    PE_atual = 8.0 * epsilon * h_soma->pe; /* cada par conta uma vez, como na Fase 1 */
+    V2_atual = h_soma->v2;
+    return h_soma->psum / (6.0 * L * L);
+}
 #else
 /* Passo inteiro na GPU: 3 kernels e uma só cópia de volta (os escalares) */
 double VelocityVerlet(double dt, int iter, FILE *fp)
@@ -795,11 +1101,15 @@ double VelocityVerlet(double dt, int iter, FILE *fp)
     Escalares soma;
     CK(cudaMemcpy(&soma, d_soma, sizeof soma, cudaMemcpyDeviceToHost)); /* espera pelo passo */
 
-    float ms; /* os eventos já terminaram: a cópia acima vem depois deles na stream */
-    CK(cudaEventElapsedTime(&ms, ev_forcas0, ev_forcas1));
-    t_forcas_ms += ms;
+#ifdef TEMPOS_KERNEL
+    soma_tempo_forcas(par_forcas); /* já acabou: a cópia acima vem depois dele na stream */
+#endif
 
+#if TILE > 0
+    PE_atual = 8.0 * epsilon * soma.pe; /* cada par conta uma vez, como na Fase 1 */
+#else
     PE_atual = 8.0 * epsilon * 0.5 * soma.pe; /* cada par conta 2 vezes, como na v1 */
+#endif
     V2_atual = soma.v2;
     return soma.psum / (6.0 * L * L);
 }
