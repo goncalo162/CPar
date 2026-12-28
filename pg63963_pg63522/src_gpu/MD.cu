@@ -185,20 +185,41 @@ __global__ void forcas_paralelo_j(int n,
     {
         const double xi = x[i], yi = y[i], zi = z[i];
 
-        for (int j = lane; j < n; j += K_POR_PART)
+        /* Dois loops sem o teste j == i: um para j < i, outro para j > i.
+           O salto por par desaparece; o compilador pode fazer unroll e prefetch. */
+        for (int j = lane; j < i; j += K_POR_PART)
         {
-            if (j == i)
-                continue;
-
             const double dx = xi - x[j], dy = yi - y[j], dz = zi - z[j];
             const double r2 = dx * dx + dy * dy + dz * dz;
 
-            const double i2 = inverso(r2); /* a única divisão do par */
+            const double i2 = inverso(r2);
             const double i4 = i2 * i2, i6 = i4 * i2, i8 = i4 * i4;
 #ifdef S_I4
-            const double f = i8 * ((i2 + i2) * i4 - 1.0); /* v1 e v2, como na Fase 1 */
+            const double f = i8 * ((i2 + i2) * i4 - 1.0);
 #else
-            const double f = i8 * (2.0 * i6 - 1.0); /* i2 * i4 já é o i6: menos 1 FP64 */
+            const double f = i8 * (2.0 * i6 - 1.0);
+#endif
+
+            sx += dx * f;
+            sy += dy * f;
+            sz += dz * f;
+            su += i6 * (i6 - 1.0);
+        }
+        /* j > i: próximo j da sequência lane, lane+K, ... que seja > i */
+        int j2 = lane;
+        while (j2 <= i)
+            j2 += K_POR_PART;
+        for (int j = j2; j < n; j += K_POR_PART)
+        {
+            const double dx = xi - x[j], dy = yi - y[j], dz = zi - z[j];
+            const double r2 = dx * dx + dy * dy + dz * dz;
+
+            const double i2 = inverso(r2);
+            const double i4 = i2 * i2, i6 = i4 * i2, i8 = i4 * i4;
+#ifdef S_I4
+            const double f = i8 * ((i2 + i2) * i4 - 1.0);
+#else
+            const double f = i8 * (2.0 * i6 - 1.0);
 #endif
 
             sx += dx * f;
@@ -219,6 +240,121 @@ __global__ void forcas_paralelo_j(int n,
         fy[i] = 24.0 * sy;
         fz[i] = 24.0 * sz;
         pe[i] = su;
+    }
+}
+#endif
+
+#if defined(TERCEIRA_LEI) && !defined(KERNEL_V0)
+/* 3.ª lei de Newton com tiles em shared memory: cada par (i,j) com i < j é calculado
+   uma só vez. A força f age +f em i e -f em j.
+
+   Estratégia sem data races:
+   - O bloco processa o par de tiles (bi, bj) com bi <= bj.
+   - O tile bj (posições) é carregado em shared memory.
+   - Cada thread tem um i único no tile bi: acumula a contribuição de i em registos
+     privados e faz UM atomicAdd em fx[i] no fim (atómico = sem race).
+   - A contribuição para j vai para shared via atomicAdd (atómico em shared), e no fim
+     cada partícula j do tile faz UM atomicAdd na global.
+   - Antes do kernel, fx/fy/fz/pe são zerados com cudaMemsetAsync. */
+#define TILE 128 /* 128 × 8 B × 3 (pos) + 4 warps × 128 × 8 B × 4 (acum) = 19 KB shared, cabe nos 48 KB */
+
+__global__ void forcas_3lei_tiles(int n,
+                                 const double *__restrict__ x, const double *__restrict__ y,
+                                 const double *__restrict__ z,
+                                 double *__restrict__ fx, double *__restrict__ fy,
+                                 double *__restrict__ fz, double *__restrict__ pe)
+{
+    /* Shared privatizada por warp: cada warp tem os seus acumuladores para j,
+       reduzindo a contenção de 256 threads para 32 por endereço. */
+    const int NW = TILE / 32; /* 8 warps */
+    __shared__ double tx[TILE], ty[TILE], tz[TILE];
+    __shared__ double sx[NW][TILE], sy[NW][TILE], sz[NW][TILE], spe[NW][TILE];
+
+    const int bi = blockIdx.y;
+    const int bj = blockIdx.x;
+    if (bi > bj)
+        return; /* só a metade superior da matriz de tiles */
+
+    const int i_base = bi * TILE;
+    const int j_base = bj * TILE;
+    const int tid = threadIdx.x;
+    const int warp = tid / 32;
+
+    /* Carrega o tile bj em shared e zera os acumuladores do warp */
+    if (j_base + tid < n)
+    {
+        tx[tid] = x[j_base + tid];
+        ty[tid] = y[j_base + tid];
+        tz[tid] = z[j_base + tid];
+    }
+    sx[warp][tid] = 0.0;
+    sy[warp][tid] = 0.0;
+    sz[warp][tid] = 0.0;
+    spe[warp][tid] = 0.0;
+    __syncthreads();
+
+    const int i = i_base + tid;
+    double ax_i = 0.0, ay_i = 0.0, az_i = 0.0, ape_i = 0.0;
+
+    if (i < n)
+    {
+        const double xi = x[i], yi = y[i], zi = z[i];
+        const int j_start = (bi == bj) ? tid + 1 : 0; /* na diagonal, só j > i */
+
+        for (int jl = j_start; jl < TILE; jl++)
+        {
+            const int j = j_base + jl;
+            if (j >= n)
+                break;
+
+            const double dx = xi - tx[jl];
+            const double dy = yi - ty[jl];
+            const double dz = zi - tz[jl];
+            const double r2 = dx * dx + dy * dy + dz * dz;
+
+            const double i2 = inverso(r2);
+            const double i4 = i2 * i2, i6 = i4 * i2, i8 = i4 * i4;
+            const double f = i8 * (2.0 * i6 - 1.0);
+
+            /* +f em i (registos privados) */
+            ax_i += dx * f;
+            ay_i += dy * f;
+            az_i += dz * f;
+            ape_i += i6 * (i6 - 1.0);
+
+            /* -f em j: atomicAdd no array privado do warp (só 32 threads por endereço) */
+            atomicAdd(&sx[warp][jl], -dx * f);
+            atomicAdd(&sy[warp][jl], -dy * f);
+            atomicAdd(&sz[warp][jl], -dz * f);
+            atomicAdd(&spe[warp][jl], i6 * (i6 - 1.0));
+        }
+    }
+    __syncthreads();
+
+    /* Reduz os NW warps e escreve na global: 1 atomicAdd por partícula j por bloco */
+    if (j_base + tid < n)
+    {
+        double rx = 0.0, ry = 0.0, rz = 0.0, ru = 0.0;
+        for (int w = 0; w < NW; w++)
+        {
+            rx += sx[w][tid];
+            ry += sy[w][tid];
+            rz += sz[w][tid];
+            ru += spe[w][tid];
+        }
+        atomicAdd(&fx[j_base + tid], -24.0 * rx);
+        atomicAdd(&fy[j_base + tid], -24.0 * ry);
+        atomicAdd(&fz[j_base + tid], -24.0 * rz);
+        atomicAdd(&pe[j_base + tid], ru);
+    }
+
+    /* Contribuição de i: 1 atomicAdd por thread */
+    if (i < n)
+    {
+        atomicAdd(&fx[i], 24.0 * ax_i);
+        atomicAdd(&fy[i], 24.0 * ay_i);
+        atomicAdd(&fz[i], 24.0 * az_i);
+        atomicAdd(&pe[i], ape_i);
     }
 }
 #endif
@@ -628,11 +764,21 @@ void computeAccelerations(void)
     CK(cudaMemcpy(d_rz, rz, bytes, cudaMemcpyHostToDevice));
 #endif
 
-    const int blocos = (N * K_POR_PART + BLOCO - 1) / BLOCO;
     CK(cudaEventRecord(ev_forcas0));
-#ifdef KERNEL_V0
+#ifdef TERCEIRA_LEI
+    /* Zera os acumuladores antes do kernel de tiles */
+    CK(cudaMemsetAsync(d_ax, 0, N * sizeof(double)));
+    CK(cudaMemsetAsync(d_ay, 0, N * sizeof(double)));
+    CK(cudaMemsetAsync(d_az, 0, N * sizeof(double)));
+    CK(cudaMemsetAsync(d_pe_i, 0, N * sizeof(double)));
+    const int ntiles = (N + TILE - 1) / TILE;
+    dim3 grid(ntiles, ntiles);
+    forcas_3lei_tiles<<<grid, TILE>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
+#elif defined(KERNEL_V0)
+    const int blocos = (N * K_POR_PART + BLOCO - 1) / BLOCO;
     forcas_ingenuo<<<blocos, BLOCO>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
 #else
+    const int blocos = (N * K_POR_PART + BLOCO - 1) / BLOCO;
     forcas_paralelo_j<<<blocos, BLOCO>>>(N, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_pe_i);
 #endif
     CK(cudaGetLastError());

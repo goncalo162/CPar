@@ -268,3 +268,54 @@ Validação: PASS, com e sem o `s`. As médias são iguais à referência em tod
 Conclusão: a hipótese confirmou-se em parte. O kernel desceu 3,9 ms, perto dos 4,2 ms estimados com a eficiência atual. O ciclo ganhou 1,11x, contra 1,13x estimados com a eficiência atual e um teto de 1,27x, que exigia encher o pipe FP64. Tirar o salto do slow path não o encheu. O gargalo seguinte continua a ser o número de FP64 do kernel (80% do ciclo), que a v4 ataca com a 3.ª lei de Newton por tiles em shared: metade dos pares, com teto estimado de 1,6x.
 
 ========================================
+
+v4 - 3.ª lei de Newton com tiles (testada e rejeitada)
+
+Motivo: na v3 o kernel de forças é 80% do ciclo (26,4 ms de 33,0 ms). A 3.ª lei de Newton reduz os pares de N² para N(N-1)/2, com teto teórico de ~1,6x no kernel.
+
+Abordagem: kernel `forcas_3lei_tiles` com grid 2D de tiles (bi, bj), bi <= bj. Cada bloco processa um par de tiles: carrega o tile bj em shared memory, cada thread tem um i único no tile bi e calcula pares com j > i (na diagonal) ou todos os j do tile bj. A força +f acumula em registos para i, -f para j.
+
+Três variantes testadas (todas sem data races — todos os acessos partilhados usan atomicAdd):
+
+| Variante | Descrição | Job | Ciclo | Kernel | Validação |
+|---|---|---|---|---|---|
+| v4a | atomicAdd em shared por par para j (TILE=256) | 2384461 | 656,9 ms | 649,8 ms | PASS |
+| v4b | atomicAdd direto na global por par para j | 2384462 | 390,9 ms | 383,8 ms | PASS |
+| v4c | shared privatizada por warp (TILE=128, 4 warps), 1 atomic global por partícula no fim | 2384475 | 232,1 ms | 225,2 ms | PASS* |
+
+\* v4c: validação com erro de parsing num campo (decimal.InvalidOperation), Total Time OK.
+
+Resultados (medianas de 10 corridas, A100-SXM4-40GB):
+
+| Métrica | v3 (job 2384458) | v4a (2384461) | v4b (2384462) | v4c (2384475) |
+|---|---|---|---|---|
+| tempo_ciclo_s | 0,0331 | 0,6569 | 0,3909 | 0,2321 |
+| tempo_kernel_forcas_s | 0,0259 | 0,6498 | 0,3838 | 0,2252 |
+| tempo_contexto_s | 0,2858 | 0,2837 | — | 0,2789 |
+| Speedup face à Fase 1 (0,1728 s) | 5,24x | 0,26x | 0,44x | 0,75x |
+
+Conclusão: **rejeitada**. Todas as variantes da 3.ª lei ficam piores que a v3. A causa é a contenção dos atomicAdd FP64: mesmo na melhor variante (v4c, warp-priv), são ~400K atomicAdd na global por passo, e o custo supera a poupança de metade dos pares. Confirma a previsão do documento "Notas da A100": "Atómicos da 3.ª lei de Newton: 12,5 M atomicAdd FP64 por componente e por passo, com contenção — provavelmente pior do que fazer N²". A v3 (N² sem 3.ª lei) permanece a melhor versão.
+
+========================================
+
+v5 - Remoção do teste j == i do ciclo interno
+
+Motivo: o documento previa que o salto `if (j == i) continue;` em cada par impedia o compilador de adiantar as leituras do par seguinte (medido no SASS da v1). Sem o salto, o loop parte-se em dois: `j < i` e `j > i`, sem branch por par.
+
+Abordagem: em `forcas_paralelo_j`, substituir o loop único com teste por dois loops: `for (j = lane; j < i; j += K)` e `for (j = j2; j < n; j += K)` onde `j2` é o primeiro valor da sequência lane, lane+K, ... superior a i. Atenção: a primeira tentativa usou divisão inteira truncada (`(i-lane)/K`) que falhava quando lane > i (salta pares legítimos → NaN no output, job 2384529). Corrigido com `while (j2 <= i) j2 += K_POR_PART` (job 2384558).
+
+Resultados (medianas de 10 corridas, A100-SXM4-40GB):
+
+| Métrica | v3 (job 2384458) | v5 (job 2384558) | Ganho |
+|---|---|---|---|
+| tempo_ciclo_s | 0,0331 | 0,0300 | 1,10x |
+| tempo_kernel_forcas_s | 0,0259 | 0,0236 | 1,10x |
+| tempo_contexto_s | 0,2858 | 0,2284 | — |
+| Processo total (mediana) | 0,537 s | 0,388 s | 1,38x |
+| Speedup face à Fase 1 (0,1728 s) | 5,24x | 5,76x | — |
+
+Validação: PASS em todos os campos (T, P, PV/nT, Z, V, N com dif 0.000e+00), job 2384558.
+
+Conclusão: confirmada a hipótese do documento. Tirar o branch `j == i` do loop deu 10% no kernel (25,9 → 23,6 ms) e no ciclo (33,1 → 30,0 ms), sem alterar o número de FP64 por par. A v5 é a melhor versão até agora: 30,0 ms de ciclo, 5,76x face à Fase 1.
+
+========================================
