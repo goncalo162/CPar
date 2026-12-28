@@ -73,7 +73,7 @@ fi
 
 # ---- 1. submeter ----
 echo "== A submeter o job GPU =="
-JOB_ID=$(ssh_run "cd '$REMOTE_DIR' && METRICAS='${METRICAS:-}' sbatch --export=ALL --parsable $JOB_SCRIPT $NRUNS" | cut -d';' -f1)
+JOB_ID=$(ssh_run "cd '$REMOTE_DIR' && METRICAS='${METRICAS:-}' GPU_VARS='${GPU_VARS:-}' sbatch --export=ALL --parsable $JOB_SCRIPT $NRUNS" | cut -d';' -f1)
 [[ "$JOB_ID" =~ ^[0-9]+$ ]] || { echo "Erro: não consegui obter o ID do job: $JOB_ID"; exit 1; }
 echo "Job submetido: $JOB_ID"
 

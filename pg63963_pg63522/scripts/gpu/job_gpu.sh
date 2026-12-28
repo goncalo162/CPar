@@ -43,7 +43,10 @@ echo "nruns:     $NRUNS"
 
 # ---------------- COMPILAR ----------------
 # -B: compila sempre neste nó, mesmo que já exista um executável feito noutro sítio
-make -B -s "$EXE" > "$OUT/build.txt" 2>&1 || { echo "ERRO na compilação"; cat "$OUT/build.txt"; exit 1; }
+# GPU_VARS: variáveis extra para o make (ex: GPU_VARS="TERCEIRA_LEI=1 K_POR_PART=8")
+GPU_VARS="${GPU_VARS:-}"
+echo "GPU_VARS:   $GPU_VARS"
+make -B -s "$EXE" $GPU_VARS > "$OUT/build.txt" 2>&1 || { echo "ERRO na compilação"; cat "$OUT/build.txt"; exit 1; }
 
 # ---------------- CORRER ----------------
 # 1 corrida de aquecimento (descartada): contexto CUDA, caches do driver
