@@ -49,7 +49,8 @@
 static_assert(TILE % 32 == 0 && (TILE & (TILE - 1)) == 0, "TILE tem de ser potência de 2, >= 32");
 #define WARPS_TILE (TILE / 32)
 /* shared por bloco: posições do grupo J + uma cópia das forças em J por warp */
-#define SHARED_TILE ((3 + 3 * WARPS_TILE) * TILE * sizeof(double))
+#define TILE_PAD (TILE + 1) /* padding anti bank-conflict nas cópias por warp */
+#define SHARED_TILE ((3 * TILE + 3 * WARPS_TILE * TILE_PAD) * sizeof(double))
 #endif
 /* v5: só com forcas_tiles, que precisa das acelerações a zero */
 #if TILE > 0 && !defined(PASSO_V4)
@@ -195,7 +196,11 @@ __device__ __forceinline__ double inverso(double x)
     double y;
     asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(x));
     const double e = fma(-x, y, 1.0);
+#ifdef NEWTON_QUAD
+    return fma(y, e, y); /* um passo de Newton: y*(1+e) */
+#else
     return fma(y, fma(e, e, e), y);
+#endif
 #endif
 }
 
@@ -235,17 +240,22 @@ __global__ void forcas_paralelo_j(int n,
             const double r2 = dx * dx + dy * dy + dz * dz;
 
             const double i2 = inverso(r2); /* a única divisão do par */
-            const double i4 = i2 * i2, i6 = i4 * i2, i8 = i4 * i4;
+            const double i4 = i2 * i2, i6 = i4 * i2, i12 = i6 * i6;
 #ifdef S_I4
+            const double i8 = i4 * i4;
             const double f = i8 * ((i2 + i2) * i4 - 1.0); /* v1 e v2, como na Fase 1 */
+            su += i6 * (i6 - 1.0);
 #else
-            const double f = i8 * (2.0 * i6 - 1.0); /* i2 * i4 já é o i6: menos 1 FP64 */
+            /* f = i8*(2*i6 - 1) = (2*i12 - i6)*i2 = (i12 + (i12 - i6))*i2.
+               su = i12 - i6 = i6*(i6-1), reutilizado no cálculo de f: 6 ops em vez de 8 */
+            const double su_par = i12 - i6;
+            const double f = (i12 + su_par) * i2;
+            su += su_par;
 #endif
 
             sx += dx * f;
             sy += dy * f;
             sz += dz * f;
-            su += i6 * (i6 - 1.0);
         }
     }
 
@@ -287,7 +297,7 @@ __global__ void forcas_tiles(int n,
     double *const copias = sh + 3 * TILE; /* [warp][componente][j] */
 
     const int t = threadIdx.x, lane = t % 32;
-    double *const gx = copias + 3 * TILE * (t / 32), *const gy = gx + TILE, *const gz = gy + TILE;
+    double *const gx = copias + 3 * TILE_PAD * (t / 32), *const gy = gx + TILE_PAD, *const gz = gy + TILE_PAD;
 
     /* blockIdx.x -> (I, J): o triângulo I <= J dobrado num retângulo com nt|1 colunas */
     const int nt = (n + TILE - 1) / TILE;
@@ -303,7 +313,7 @@ __global__ void forcas_tiles(int n,
     yj[t] = tem_j ? y[gj] : 0.0;
     zj[t] = tem_j ? z[gj] : 0.0;
     for (int k = 0; k < 3 * WARPS_TILE; k++)
-        copias[k * TILE + t] = 0.0;
+        copias[k * TILE_PAD + t] = 0.0;
     __syncthreads();
 
     const double xi = tem_i ? x[i] : 0.0, yi = tem_i ? y[i] : 0.0, zi = tem_i ? z[i] : 0.0;
@@ -322,13 +332,15 @@ __global__ void forcas_tiles(int n,
             const double r2 = dx * dx + dy * dy + dz * dz;
 
             const double i2 = inverso(r2);
-            const double i4 = i2 * i2, i6 = i4 * i2, i8 = i4 * i4;
-            const double f = i8 * (2.0 * i6 - 1.0);
+            const double i4 = i2 * i2, i6 = i4 * i2, i12 = i6 * i6;
+            /* f = i8*(2*i6-1) = (2*i12 - i6)*i2 = (i12 + su_par)*i2; su_par = i12 - i6 = i6*(i6-1) */
+            const double su_par = i12 - i6;
+            const double f = (i12 + su_par) * i2;
 
             sx += dx * f;
             sy += dy * f;
             sz += dz * f;
-            su += i6 * (i6 - 1.0);
+            su += su_par;
 
             gx[j] -= dx * f;
             gy[j] -= dy * f;
@@ -342,13 +354,13 @@ __global__ void forcas_tiles(int n,
     for (int passo = 1; passo < WARPS_TILE; passo *= 2)
         for (int w = 0; w + passo < WARPS_TILE; w += 2 * passo)
             for (int c = 0; c < 3; c++)
-                copias[(3 * w + c) * TILE + t] += copias[(3 * (w + passo) + c) * TILE + t];
+                copias[(3 * w + c) * TILE_PAD + t] += copias[(3 * (w + passo) + c) * TILE_PAD + t];
 
     if (tem_j)
     {
         atomicAdd(&fx[gj], 24.0 * copias[t]);
-        atomicAdd(&fy[gj], 24.0 * copias[TILE + t]);
-        atomicAdd(&fz[gj], 24.0 * copias[2 * TILE + t]);
+        atomicAdd(&fy[gj], 24.0 * copias[TILE_PAD + t]);
+        atomicAdd(&fz[gj], 24.0 * copias[2 * TILE_PAD + t]);
     }
     if (tem_i)
     {

@@ -4,6 +4,10 @@ Referência de todas as versões: a versão final da Fase 1 (OpenMP, struct `fp[
 
 Valores medidos do nó (A100-SXM4-40GB, CUDA 11.8, `--picos`, job 2380792 no gnx511): pico FP64 **8302 GFLOP/s** (85% dos 9,7 TFLOP/s teóricos), lançamento de kernel **2,6 µs**, cópia de 117 KiB em memória pageable **21 µs** (H2D) e **22 µs** (D2H).
 
+----------------------------------------
+
+**ESTADO ATUAL (v5, TILE = 128):** `forcas_tiles` com **TILE = 128** (`TILE ?= 128` no Makefile), padding `TILE_PAD = TILE+1` nas cópias por warp, reformulação **i12** (poupa 2 instruções FP64 por par: `su_par = i12 - i6` reutilizado em `f = (i12 + su_par) * i2`), divisão curta com Newton **cúbico**. **tempo_ciclo = 21,3 ms** (job 2383510, mediana de 20 corridas, VALIDAÇÃO OK) → **8,10x face à Fase 1** (0,1728 s). Detalhe em v5. Nota: a afinação de v5.2 mostrou que **TILE = 64** é mais rápido neste N = 5000 (18,881 ms, 9,15x, jobs 2385857/2385858 — ver v5.2); o default está em 128. Próximo passo planeado: MPI multi-GPU (v6).
+
 ========================================
 
 v0 - Port ingénuo: só o kernel de forças na GPU
@@ -403,3 +407,84 @@ Validação: PASS nas quatro compilações. Nos 201 passos, face à referência,
 Conclusão: a hipótese confirmou-se, com um ganho maior do que o previsto: esperava-se um ciclo de ~22,9 ms e 1,08x, e mediram-se 21,3 ms e 1,12x. A causa da diferença para o teste anterior não foi isolada (outro nó, e aqui o último passo não lança forças a mais). O gargalo volta a ser o kernel de forças, com ~87% do ciclo e o pipe FP64 a 72,2%. Há só 0,76 waves por SM, ou seja, os 820 blocos não chegam para encher a GPU. A v6 deve testar a hipótese da latência com pouca ocupação, por exemplo com T = 64 (3160 blocos), sabendo que os atómicos por passo sobem de 720 mil para ~1,4 milhões.
 
 ========================================
+
+v5.1 - Teste: __syncwarp() a cada TILE/32 passos no forcas_tiles (rejeitada)
+
+Hipótese: no ciclo `s` do `forcas_tiles`, com `j = (lane + s) % TILE` as escritas no mesmo j ocorrem em passos consecutivos, obrigando a um `__syncwarp()` por passo. Com `j = (lane*P + s) % TILE` (P = TILE/32 = 2 em T = 64), cada j só volta a ser escrito P passos depois, pelo que bastaria sincronizar a cada P passos (metade dos syncwarp). Esperava-se algum ganho no stall de barreira (0,38 no ncu).
+
+Config: T = 64, P = 2, resto igual à v5. Job 2385863, mediana de 10 corridas: **24,94 ms** de ciclo (vs 18,88 ms da v5), validação OK. Job 2385864 (código revertido, só para confirmar o baseline): **18,90 ms**, validação OK.
+
+Conclusão: rejeitada. O acesso strided a `xj/yj/zj` e às cópias por warp (stride 2 em doubles = salto de 16 bytes) quadruplica os conflitos de bank da shared, e isso custa mais do que a metade dos syncwarp. O stall de barreira era irrelevante (0,38); o gargalo continua a ser o pipe FP64 (76,9%) com pouca ocupação. Código revertido para `j = (lane + s) & (TILE-1)` com sync por passo.
+
+========================================
+
+v5.2 - Refinamentos do forcas_tiles (TILE=64, padding, reformulação i12) — afinação medida (TILE=64); o estado atual do código está em TILE=128 (v5)
+
+Feito depois da v5 (T = 128, 19,8-21,3 ms), por esta ordem:
+
+1. **Usar TILE = 64** (varredura de TILE, todas VALIDAÇÃO OK): T = 32 → 21,007 ms (job 2385847), **T = 64 → 20,730 ms (job 2385833)**, T = 128 → 21,413 ms (job 2385789). **T = 64 escolhido** (`TILE ?= 64` no Makefile): dá 3160 blocos de 64 threads, que enchem melhor os 108 SMs sem o custo de shared dos tiles maiores.
+2. **Padding anti bank-conflict** nas cópias por warp: `TILE_PAD = TILE + 1` no stride das cópias (`copias[warp][comp][j]`). Job 2385855: 19,110 ms (vs 20,730 ms sem padding, job 2385833 → −7,8%).
+
+   Como funciona o padding:
+   - A shared memory da A100 tem **32 banks de 4 bytes** (128 B por ciclo). O hardware serve uma word (4 B) por bank por ciclo; se várias lanes de um warp precisam do mesmo bank no mesmo ciclo, o acesso serializa (conflito N-way → N ciclos).
+   - Um `double` ocupa 8 B = **2 banks**, por isso um acesso de warp a doubles faz sempre pelo menos 2 ciclos (o pedido parte-se em dois meio-pedidos de 32 bits).
+   - O layout das cópias é `copias[warp][comp][j]`: a sub-array (w, c) começa no offset `(3w + c) * STRIDE` doubles. **Sem padding, STRIDE = TILE = 64 doubles = 128 words ≡ 0 (mod 32 banks)** — por ser potência de 2, todos os 3·WARPS_TILE sub-arrays começam no bank 0, perfeitamente alinhados uns sobre os outros (aliasing de stride potência de 2, o problema clássico).
+   - Onde isso morde: na junção em árvore das cópias, `copias[(3w+c)·S + t] += copias[(3(w+passo)+c)·S + t]` — cada lane toca dois endereços cuja diferença é `3·passo·S` doubles; com S = 64 essa diferença é múltiplo de 32 words, ou seja, **ambos os operandos caem no mesmo bank** e o read-modify-write serializa. O mesmo acontece nos acessos às 3 componentes no fim do kernel.
+   - **Com `TILE_PAD = TILE + 1 = 65**: stride = 65 doubles = 130 words ≡ 2 (mod 32), logo a sub-array k começa no bank `2k mod 32` — as cópias espalham-se pelos 32 banks e os acessos emparelhados deixam de colidir.
+   - `xj/yj/zj` não precisam de padding: só são lidos com j consecutivo pelas lanes (um único array por instrução), onde o padrão 2-way de doubles consecutivos já é o mínimo inevitável.
+3. **Poupar 2 instruções por par (reformulação i12)** no ciclo de pares dos dois kernels de forças: `su_par = i12 - i6` (= i6*(i6-1), a energia do par) é reutilizado no cálculo da força, `f = (i12 + su_par) * i2` — **6 ops FP64 por par em vez de 8, ou seja menos 2 instruções por par**, matematicamente equivalente.
+4. **NEWTON_QUAD testado e revertido**: `inverso()` com 1 passo de Newton quadrático (`fma(y,e,y)`) em vez do cúbico (`fma(y, fma(e,e,e), y)`). Validação PASS mas sem ganho de tempo → cúbico fica por omissão (`NEWTON_QUAD ?=` vazio no Makefile; `DIV_IEEE` continua disponível para voltar a 1.0/x).
+
+Testes rejeitados nesta fase: 3.ª lei com `atomicAdd` por par (232-657 ms, contenção), fusão dos kernels com `grid.sync` (37 ms), `__launch_bounds__(TILE, 2048/TILE)` para forçar 32 registos (jobs 2385827/2385854: 21,507/21,531 ms — spills, revertido).
+
+**Melhor resultado medido nesta afinação (TILE=64):** jobs 2385857 e 2385858 (TILE=64 + padding + i12 + Newton cúbico, `METRICAS=all`), medianas de 10 corridas:
+
+| Métrica | Valor |
+|---|---|
+| tempo_ciclo_s | **18,881 ms** (2385857) / 18,885 ms (2385858) |
+| tempo_contexto_s | ~0,23 s (fixo, medido à parte) |
+| tempo total do processo | ~0,37-0,43 s por run (resumo.txt) |
+| Speedup face à Fase 1 (0,1728 s, A64FX 48 threads) | **9,15x** |
+| Validação | OK (todas as métricas dentro da tolerância) |
+
+Reconfirmação do estado atual sem alterações de código: job 2385864 → 18,896 ms, VALIDAÇÃO OK; job 2385892 (outro nó, contexto 0,350 s) → 20,787 ms mediana (mín 19,286 ms), VALIDAÇÃO OK — a subida da mediana é variação do nó, não do código (md5 do `MD.cu` igual, `df20ea58...`).
+
+Nota sobre N: o **TILE = 64 foi afinado para N = 5000** (nt = 79 tiles → 3160 blocos, que enchem os 108 SMs). Para outro N o nº de blocos `nt*(nt+1)/2` e a shared por bloco mudam, e o TILE ótimo pode ser outro — re-afinar com varredura de TILE. O **`TILE_PAD = TILE+1` é transversal a N**: depende só de TILE (o layout da shared e os bank conflicts não mudam com N; N só entra no nº de tiles e no tile parcial final via `jmax`/`tem_i`/`tem_j`).
+
+Contadores do ncu (job 2385857, kernel `forcas_tiles`):
+
+| Métrica | Valor |
+|---|---|
+| Compute SOL / Memory SOL | 73,6% / 66,4% |
+| Ocupação teórica / alcançada | 49,8% / 75% |
+| Registos por thread | 40 |
+| Pipe FP64 ativo | 76,9% (71,8% em elapsed) |
+| Stalls (por instrução emitida) | math pipe throttle 8,58; wait 2,87; short scoreboard 1,39; barrier 0,38 |
+
+Conclusão: o kernel está compute-bound no pipe FP64 e limitado por latência com pouca ocupação (stall math dominante). Os custos fora do kernel são ~2,5 ms do ciclo (lançamentos, memset, sync, fprintf).
+
+========================================
+
+v6 - MPI multi-GPU (análise e plano; por implementar)
+
+Onde o MPI pode ganhar: o kernel de forças é ~87-93% do ciclo (16,4 ms dos 18,9 ms), compute-bound no FP64 → é a parte que escala com mais GPUs. Os ~2,5 ms de custos fixos por passo (lançamentos, memset, sync de eventos, fprintf) não dividem — esse é o piso (~2,5 ms). Com 1 GPU o MPI não traz nada (a GPU única já está saturada).
+
+O código não tem cutoff (all-pairs N²), logo cada rank precisa de todas as posições. Duas decomposições:
+
+| Opção | Decomposição | Trabalho por rank | Comunicação por passo |
+|---|---|---|---|
+| A (simples) | split das partículas i; cada rank calcula as suas N/P contra todos os j | N²/P pares (sem 3.ª lei) | Allgather de r (3·N·8 = 120 KB) + Allreduce de 3 escalares |
+| B (recomendada) | split dos blocos (I,J) do `forcas_tiles` pelos ranks, mantendo o triângulo I≤J global; as contribuições −f em tiles remotos voltam por allreduce | N²/(2P) pares | Allgather de r (120 KB) + Allreduce de f (120 KB) = 240 KB |
+
+Estimativas (201 passos, ciclo atual 18,9 ms ≈ 94 µs/passo):
+
+- **1 nó × 4 GPUs (NVLink, MPI GPU-aware):** compute ~23 µs/passo + comm 240 KB (~1-2 µs de banda + ~5-10 µs de latência, escondida sob o kernel do passo anterior pela pipeline da v5) → ~30-35 µs/passo → ciclo ≈ **6-7 ms**, ou seja **~25-28x face aos 0,1728 s do A64FX**.
+- **2 nós × 8 GPUs (InfiniBand NDR ~25 GB/s):** 240 KB ≈ 10 µs + latência ~10-20 µs por passo, já comparável ao compute (94/8 ≈ 12 µs) → ~6 ms, **sem ganho face a 4 GPUs com N=5000**. Só compensa com N maior (comm cresce em N, compute em N²) — testar com `NPART=20000`.
+
+Pontos de implementação:
+
+- MPI GPU-aware (OpenMPI com CUDA) com `MPI_Iallgather`/`MPI_Iallreduce` assíncronos sobre ponteiros device, lançados logo após o `verlet_junto` (que produz r do passo seguinte) e sobrepostos ao `forcas_tiles` do passo corrente; se não houver CUDA-aware, staging por memória pinned (como o `h_soma`).
+- `cudaSetDevice(rank local)`; sbatch com `--nodes=1 --ntasks=4 --gpus=4` e `srun ./md_gpu_mpi`; alvo novo no Makefile com `mpic++`/`nvcc` + `-lmpi`; job script `job_gpu_mpi.sh`.
+- Init determinístico: `rand()` sem seed dá a mesma sequência em todos os ranks; cada rank gera N e guarda só a sua fatia (ou broadcast do rank 0).
+- I/O só no rank 0: pe/psum/v2 chegam a todos por Allreduce do `d_soma` (24 B); a tolerancia da validação (1e-4) absorve a mudança de ordem da soma (~1e-6 observado com os atómicos).
+- Validação deve continuar PASS; a trajetória/médias comparam dentro da tolerancia habitual.
